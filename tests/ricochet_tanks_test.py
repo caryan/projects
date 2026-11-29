@@ -283,7 +283,7 @@ def run_network_test(browser, base):
         time.sleep(0.2)
         check("guest's Space fires a shell on the host", 1 in A.js(f"{g}.bullets.map(b => b.owner)"))
         time.sleep(0.1)
-        check("guest sees the shell", B.js("ricochetTanks.view.bullets.length") >= 1)
+        check("guest sees the shell, and whose it is", 1 in B.js("ricochetTanks.view.bullets.map(b => b.owner)"))
         hold(A, "KeyW", 0.3)
         tap(A, "Space")
         time.sleep(0.2)

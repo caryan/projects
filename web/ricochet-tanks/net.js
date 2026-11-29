@@ -6,6 +6,7 @@
 //                            match is won (same r, final scores), and on every open
 //   host → guest, reliable:  { t: 'garage', k, rd, to }           picking tanks: both picks, ready flags, points to win
 //   host → guest, fast:      { t: 's', n, r, at, ph, pt, pz, tk, b }  full snapshot, ~60 Hz
+//                            tk: [x, y, angle, alive] per tank   b: [id, owner, x, y] per shell
 //   guest → host, reliable:  { t: 'pick', k, rd }                 the guest's tank pick and ready flag
 //   guest → host, fast:      { t: 'in', n, k, f }                    keys bitmask + fire-press count
 //
@@ -19,7 +20,7 @@
 
 import { CELL, MAX_SHELLS, isTankType, isTarget } from './sim.js';
 
-export const APP = 'ricochet-tanks@3';    // bump @n whenever these messages change
+export const APP = 'ricochet-tanks@4';    // bump @n whenever these messages change
 
 const isInt = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
 const round2 = (v) => Math.round(v * 100) / 100;
@@ -81,7 +82,7 @@ export function snapshotMessage(game, n, at, paused) {
         t: 's', n, r: game.round, at,
         ph: game.phase, pt: round2(game.phaseTime), pz: paused ? 1 : 0,
         tk: game.tanks.map(t => [round2(t.x), round2(t.y), Math.round(t.a * 1000) / 1000, t.alive ? 1 : 0]),
-        b: game.bullets.map(b => [b.id, round2(b.x), round2(b.y)]),
+        b: game.bullets.map(b => [b.id, b.owner, round2(b.x), round2(b.y)]),
     };
 }
 
@@ -92,7 +93,7 @@ export function parseSnapshot(msg, maze) {
     const inWorld = (x, y) => Number.isFinite(x) && Number.isFinite(y)
         && x > -CELL && y > -CELL && x < (maze.cols + 1) * CELL && y < (maze.rows + 1) * CELL;
     const isTank = (t) => Array.isArray(t) && t.length === 4 && inWorld(t[0], t[1]) && Number.isFinite(t[2]) && (t[3] === 0 || t[3] === 1);
-    const isBullet = (b) => Array.isArray(b) && b.length === 3 && isInt(b[0], 1, MAX_INT) && inWorld(b[1], b[2]);
+    const isBullet = (b) => Array.isArray(b) && b.length === 4 && isInt(b[0], 1, MAX_INT) && isInt(b[1], 0, 1) && inWorld(b[2], b[3]);
     if (!Array.isArray(msg.tk) || msg.tk.length !== 2 || !msg.tk.every(isTank)) return null;
     if (!Array.isArray(msg.b) || msg.b.length > 2 * MAX_SHELLS || !msg.b.every(isBullet)) return null;
     return { n: msg.n, r: msg.r, at: msg.at, ph: msg.ph, pt: msg.pt, pz: msg.pz, tk: msg.tk, b: msg.b };
@@ -114,9 +115,9 @@ export function interpolate(snapshots, renderAt) {
     return {
         phase: to.ph, phaseTime: to.pt, paused: !!to.pz,
         tanks: to.tk.map((t, i) => ({ x: lerp(a.tk[i][0], t[0]), y: lerp(a.tk[i][1], t[1]), a: lerpAngle(a.tk[i][2], t[2]), alive: t[3] === 1 })),
-        bullets: to.b.map(([id, x, y]) => {
+        bullets: to.b.map(([id, owner, x, y]) => {
             const old = older.get(id);
-            return old ? { x: lerp(old[1], x), y: lerp(old[2], y) } : { x, y };
+            return old ? { id, owner, x: lerp(old[2], x), y: lerp(old[3], y) } : { id, owner, x, y };
         }),
     };
 }

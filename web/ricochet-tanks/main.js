@@ -92,7 +92,7 @@ const explode = (index, x, y) => { renderer.explode(index, x, y); sound.boom(); 
 
 // What the simulation tells the page about.
 const simEvents = {
-    fired: () => sound.fire(),
+    fired: (index) => { sound.fire(); renderer.muzzleFlash(index); },
     destroyed: explode,
     roundStarted: () => afterNewRound(),
     matchOver: () => { sound.fanfare(); afterScoreChange(); },
@@ -220,10 +220,13 @@ function onGuestMessage(msg) {
         // Effects the guest works out for itself: a tank that just died, a shell just fired.
         const previous = guest.snapshots[guest.snapshots.length - 1];
         snap.tk.forEach((t, i) => { if (previous?.tk[i][3] === 1 && t[3] === 0) explode(i, t[0], t[1]); });
-        const newest = Math.max(0, ...snap.b.map(b => b[0]));
-        if (newest > guest.newestBulletId) {
-            if (previous) sound.fire();
-            guest.newestBulletId = newest;
+        const fresh = snap.b.filter(([id]) => id > guest.newestBulletId);
+        if (fresh.length) {
+            if (previous) {
+                sound.fire();
+                new Set(fresh.map(([, owner]) => owner)).forEach(owner => renderer.muzzleFlash(owner));
+            }
+            guest.newestBulletId = Math.max(...fresh.map(([id]) => id));
         }
         guest.snapshots.push(snap);
         if (guest.snapshots.length > 30) guest.snapshots.shift();
