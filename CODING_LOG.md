@@ -11,6 +11,15 @@ Get the usage numbers for the current session with `uv run python/session_usage.
 - **Tokens:** N in · N cache write · N cache read · N out · ~$N est. at API list prices
 -->
 
+## 2026-11-29 · Ricochet Tanks (update: review, computer opponent, power-ups) · `web/ricochet-tanks.html`
+- **Precis:** A review led to one cleanup commit and five feature commits.
+  - **Cleanup:** shells now hit each tank's drawn hull rather than a circle, so the Scout is a smaller target and the Heavy a bigger one. The host caps how many shots a guest's fire count can queue, and the tank picker moved into `garage.js`.
+  - **Features:** matches play to a chosen score (3/5/10/endless) with a winner screen and fire-to-rematch, and there are shell trails, a muzzle flash, screen shake, wrecks and shells-left dots under each tank. There's also a computer opponent (`bot.js`): it aims by test-firing imaginary shells all round through the real bounce physics, so it finds bank shots, and it routes through the maze by breadth-first search and dodges shells on Easy/Normal/Hard. Rounds now have five optional power-ups (aim laser, spread shot, shield, fast shells, mines) and a sudden death that crumbles inner walls 40 s in.
+  - **Network:** the protocol went to `ricochet-tanks@6`, adding a reliable `maze` message for crumbled walls.
+  - **Balance:** Hard bot against Hard bot shows the Scout ahead of the Standard, and both ahead of the Heavy, now that hit boxes follow the hull.
+- **Harness / model:** Claude Code 2.1.332 · claude-opus-5-5 (69 calls)
+- **Tokens:** 140 in · 237.3k cache write · 11.60M cache read · 147.9k out · ~$7.18 est. at API list prices
+
 ## 2026-11-29 · Ricochet Tanks (update: tank types) · `web/ricochet-tanks.html`
 - **Precis:** Players now pick a tank before each match: Standard (speed 100, five shells in the air), Scout (130 and turns faster, three shells) or Heavy (75 and turns slower, seven shells). All three keep the same collision size and shell speed, so speed against firepower is the only trade. They're drawn differently: the Scout is narrow with a chevron and the Heavy is broad with a muzzle brake. The picker ("garage") is driven by up/down plus fire-to-ready, or by clicking, and the match starts once both players are ready. In two-laptop mode the host owns it: the guest sends `pick` messages, the host echoes `garage` state, and the tank types ride on each `round` message (protocol bumped to `ricochet-tanks@2`). Tests now check each type's speed and shell cap in the sim and the picking flow on one keyboard and over the link. A fire check that could fail when a tank's own shell bounced back off a nearby wall was also fixed.
 - **Harness / model:** Claude Code 2.1.332 · claude-opus-5-5 (18 calls)
