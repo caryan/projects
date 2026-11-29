@@ -9,11 +9,12 @@
 import { mountPairing } from '../lib/qr-pair.js';
 import * as sim from './sim.js';
 import {
-    createGame, newMatch, step, queueFire, makeMaze, buildWalls, matchWinner, PHASE, STEP, TANK_TYPES, MAX_PENDING_FIRE, POWERS, POWER,
+    createGame, newMatch, step, queueFire, makeMaze, buildWalls, matchWinner, segmentRect,
+    PHASE, STEP, TANK_TYPES, MAX_PENDING_FIRE, POWERS, POWER, SUDDEN_DEATH_S,
 } from './sim.js';
 import {
     APP, maskToInput, inputMessage, parseInput, roundMessage, parseRound, snapshotMessage, parseSnapshot, interpolate,
-    garageMessage, pickMessage,
+    garageMessage, pickMessage, mazeMessage, parseMaze,
 } from './net.js';
 import { createRenderer } from './render.js';
 import { createGarage } from './garage.js';
@@ -92,6 +93,21 @@ const sound = {
     pickup() { this.tone('sine', 660, 990, 0.08, 0.1); this.tone('sine', 880, 1320, 0.1, 0.1, 0.08); },
     ping() { this.tone('triangle', 1500, 1100, 0.35, 0.12); },
     drop() { this.tone('sine', 150, 80, 0.15, 0.15); },
+    // Rubble: a short burst of low, filtered noise.
+    crumble() {
+        if (!this.ready()) return;
+        const ctx = this.ctx, t = ctx.currentTime, length = Math.floor(ctx.sampleRate * 0.3);
+        const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / length) ** 3;
+        const noise = ctx.createBufferSource(), filter = ctx.createBiquadFilter(), gain = ctx.createGain();
+        noise.buffer = buffer;
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(700, t);
+        gain.gain.setValueAtTime(0.25, t);
+        noise.connect(filter).connect(gain).connect(ctx.destination);
+        noise.start(t);
+    },
     // A rising three-note arpeggio for winning a match.
     fanfare() {
         if (!this.ready()) return;
@@ -113,6 +129,7 @@ const sound = {
 const explode = (index, x, y) => { renderer.explode(index, x, y); sound.boom(); };
 const shieldPop = (index) => { renderer.shieldPop(index); sound.ping(); };
 const mineBlast = (x, y) => { renderer.blast(x, y); sound.boom(); };
+const crumble = (rect) => { renderer.crumble(rect); sound.crumble(); };
 
 // What the simulation tells the page about.
 const simEvents = {
@@ -124,6 +141,10 @@ const simEvents = {
     shielded: (index) => shieldPop(index),
     mineDropped: () => sound.drop(),
     mineBlast,
+    wallCrumbled: (rect) => {
+        crumble(rect);
+        if (mode === 'host' && link?.isOpen) link.send(mazeMessage(game));
+    },
 };
 
 function afterNewRound() {
@@ -243,6 +264,16 @@ function onGuestMessage(msg) {
         guest.newestBulletId = 0;
         renderer.clearEffects();
         garage.close();
+    } else if (msg.t === 'maze') {
+        // Sudden death: a wall crumbled. Find which by comparing, for the rubble.
+        const update = parseMaze(msg);
+        if (!update || update.round !== game.round || !game.maze) return;
+        const old = game.maze, { maze } = update;
+        if (maze.cols !== old.cols || maze.rows !== old.rows) return;
+        old.h.forEach((row, r) => row.forEach((wall, c) => { if (wall && !maze.h[r][c]) crumble(segmentRect('h', r, c)); }));
+        old.v.forEach((row, r) => row.forEach((wall, c) => { if (wall && !maze.v[r][c]) crumble(segmentRect('v', r, c)); }));
+        game.maze = maze;
+        game.walls = buildWalls(maze);
     } else if (msg.t === 's') {
         const snap = parseSnapshot(msg, game.maze);
         // Snapshots from another round can overtake the reliable 'round' message: skip them.
@@ -447,6 +478,14 @@ function resultText() {
     return mode === 'bot' ? 'The computer took the last round' : 'They took the last round';
 }
 
+// Above the arena as a round drags on: a countdown, then "Sudden death".
+function suddenDeathLabel(view) {
+    if (view?.phase !== PHASE.PLAY || view.paused) return null;
+    const left = SUDDEN_DEATH_S - view.phaseTime;
+    if (left > 5) return null;
+    return left > 0 ? `Walls crumble in ${Math.ceil(left)}…` : 'Sudden death: the walls are coming down';
+}
+
 function chooseBanner(view, now) {
     const disconnected = { title: 'Disconnected', subtitle: 'Press Pair again to carry on' };
     if (mode === 'guest') {
@@ -507,7 +546,7 @@ function frame(now) {
         if (game.maze) {
             view = {
                 tanks: game.tanks, bullets: game.bullets, crates: game.crates, mines: game.mines, powers: game.powers,
-                phase: game.phase, paused, types: game.tankTypes,
+                phase: game.phase, phaseTime: game.phaseTime, paused, types: game.tankTypes,
             };
         }
     } else {
@@ -515,7 +554,7 @@ function frame(now) {
         view = interpolate(guest.snapshots, link?.clockReady ? link.sharedNow() - INTERP_MS : Infinity);
         if (view) view.types = game.tankTypes;
     }
-    renderer.draw(game.maze, game.walls, view, chooseBanner(view, now), dt);
+    renderer.draw(game.maze, game.walls, view, chooseBanner(view, now), dt, suddenDeathLabel(view));
     updatePowerReadout(view);
     lastView = view;
 }

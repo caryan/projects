@@ -15,6 +15,8 @@ export const READY_S = 1.0;          // frozen "Round N" banner at the start of 
 export const END_S = 2.6;            // time between the first hit and the next round
 export const OVER_LOCK_S = 1.5;      // after a match is won, fire presses wait this long before a rematch
 export const STEP = 1 / 120;         // fixed simulation step, seconds
+export const SUDDEN_DEATH_S = 40;    // this long into a round, inner walls start to crumble
+export const CRUMBLE_EVERY_S = 1.2;  // one more every this often
 export const MAZE_SIZES = [[7, 5], [8, 5], [8, 6], [9, 6], [10, 6], [10, 7]];
 export const PHASE = { READY: 0, PLAY: 1, END: 2, OVER: 3 };
 export const MATCH_TARGETS = [3, 5, 10, 0];   // points to win a match; 0 is endless
@@ -80,6 +82,7 @@ export function createGame() {
         mines: [],                   // { id, owner, x, y, age, clear }; clear once its owner has driven off it
         powers: [null, null],        // per tank: null or { kind, left } (seconds or uses)
         nextCrateIn: CRATE_FIRST_S,
+        nextCrumbleIn: 0,            // sudden death: seconds until the next wall crumbles
     };
 }
 
@@ -113,6 +116,25 @@ export function makeMaze(cols, rows) {
     for (let n = Math.round(inner.length * 0.25); n > 0; n--) inner.splice(rand(inner.length), 1)[0]();
     return { cols, rows, h, v };
 }
+
+// Sudden death: knock out one random inner wall segment (never the border), so a stand-off
+// can't last for ever. Returns the segment's rectangle, or null when none are left.
+export function crumbleWall(game) {
+    const { cols, rows, h, v } = game.maze;
+    const standing = [];
+    for (let r = 1; r < rows; r++) for (let c = 0; c < cols; c++) if (h[r][c]) standing.push(['h', r, c]);
+    for (let r = 0; r < rows; r++) for (let c = 1; c < cols; c++) if (v[r][c]) standing.push(['v', r, c]);
+    if (!standing.length) return null;
+    const [kind, r, c] = standing[rand(standing.length)];
+    (kind === 'h' ? h : v)[r][c] = 0;
+    game.walls = buildWalls(game.maze);
+    return segmentRect(kind, r, c);
+}
+
+// The rectangle of one wall segment: h[r][c] runs along the top of cell (c, r), v[r][c] down its left.
+export const segmentRect = (kind, r, c) => (kind === 'h'
+    ? { x: c * CELL, y: r * CELL - WALL / 2, w: CELL, h: WALL }
+    : { x: c * CELL - WALL / 2, y: r * CELL, w: WALL, h: CELL });
 
 // Runs of wall segments along one grid line become one rectangle each. Rectangles overhang
 // the cell edge by half a wall, so corners are closed and neighbours overlap.
@@ -167,6 +189,7 @@ export function newRound(game) {
     game.mines = [];
     game.powers = [null, null];
     game.nextCrateIn = CRATE_FIRST_S;
+    game.nextCrumbleIn = 0;
     game.round++;
     game.phase = PHASE.READY;
     game.phaseTime = 0;
@@ -383,7 +406,7 @@ function stepPowers(game, dt, events) {
  * One fixed step of the rules.
  *   inputs: [{ up, down, left, right }, …] per tank
  *   events: optional callbacks fired(index), destroyed(index, x, y), roundStarted(), matchOver(winner),
- *           pickedUp(index, kind), shielded(index, x, y), mineDropped(index), mineBlast(x, y)
+ *           pickedUp(index, kind), shielded(index, x, y), mineDropped(index), mineBlast(x, y), wallCrumbled(rect)
  */
 export function step(game, dt, inputs, events = {}) {
     game.phaseTime += dt;
@@ -410,6 +433,11 @@ export function step(game, dt, inputs, events = {}) {
         if (game.pendingFire[i] > 0) { game.pendingFire[i]--; fire(game, i, events); }
     });
     if (canDrive) stepPowers(game, dt, events);
+    if (game.phase === PHASE.PLAY && game.phaseTime >= SUDDEN_DEATH_S && (game.nextCrumbleIn -= dt) <= 0) {
+        game.nextCrumbleIn = CRUMBLE_EVERY_S;
+        const rect = crumbleWall(game);
+        if (rect) events.wallCrumbled?.(rect);
+    }
     // Tanks shove each other apart.
     const [p, q] = game.tanks;
     if (p.alive && q.alive) {

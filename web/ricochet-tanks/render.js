@@ -276,6 +276,26 @@ export function createRenderer(canvas) {
         ctx.restore();
     }
 
+    // A small label centred along the top edge of the arena, pulsing.
+    function drawNotice(text, w) {
+        const scale = Math.max(0.7, Math.min(1.3, w / 900));
+        ctx.save();
+        ctx.font = `500 ${Math.round(12 * scale)}px "IBM Plex Mono", monospace`;
+        const boxW = ctx.measureText(text).width + 20 * scale, boxH = 19 * scale;
+        const x = (w - boxW) / 2, y = 1;
+        ctx.globalAlpha = 0.8 + 0.2 * Math.sin(clock * 6);
+        ctx.fillStyle = palette.surface;
+        ctx.fillRect(x, y, boxW, boxH);
+        ctx.strokeStyle = palette.flash;
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(x, y, boxW, boxH);
+        ctx.fillStyle = palette.flash;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(text, w / 2, y + boxH / 2 + 1);
+        ctx.restore();
+    }
+
     function drawBanner({ title, subtitle }, w, h) {
         const scale = Math.max(0.7, Math.min(1.4, w / 900));
         const titleFont = `500 ${Math.round(30 * scale)}px "IBM Plex Mono", monospace`;
@@ -333,6 +353,18 @@ export function createRenderer(canvas) {
             if (!reducedMotion.matches) shake = Math.max(shake, SHAKE_S * 0.6);
         },
 
+        // Sudden death: a wall segment falling to rubble.
+        crumble(rect) {
+            const long = Math.max(rect.w, rect.h);
+            for (let i = 0; i < Math.round(long / 2.5); i++) {
+                const along = Math.random(), angle = Math.random() * Math.PI * 2, speed = 10 + Math.random() * 45, life = 0.4 + Math.random() * 0.6;
+                debris.push({
+                    x: rect.x + (rect.w > rect.h ? along * rect.w : rect.w / 2), y: rect.y + (rect.h > rect.w ? along * rect.h : rect.h / 2),
+                    vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, life, max: life, size: 1.5 + Math.random() * 3, colour: palette.ink,
+                });
+            }
+        },
+
         // A shield soaking up a hit: a ring that bursts outwards from the tank.
         shieldPop(index) { pops.push({ index, life: 0.4 }); },
 
@@ -355,8 +387,9 @@ export function createRenderer(canvas) {
 
         onPaletteChange(callback) { paletteListeners.push(callback); },
 
-        // maze/walls: the round's maze; view: { tanks, bullets, types } or null; banner: { title, subtitle } or null
-        draw(maze, mazeWalls, view, banner, dt) {
+        // maze/walls: the round's maze; view: { tanks, bullets, types, … } or null;
+        // banner: { title, subtitle } or null; notice: a line of text over the top of the arena, or null
+        draw(maze, mazeWalls, view, banner, dt, notice = null) {
             walls = mazeWalls;
             clock += dt;
             pops = pops.filter(p => (p.life -= dt) > 0);
@@ -446,6 +479,7 @@ export function createRenderer(canvas) {
                 ctx.globalAlpha = 1;
                 ctx.restore();
             }
+            if (notice && maze) drawNotice(notice, w);
             if (banner) drawBanner(banner, w, h);
         },
     };

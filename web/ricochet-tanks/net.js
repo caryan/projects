@@ -4,6 +4,7 @@
 //
 //   host → guest, reliable:  { t: 'round', r, maze, scores, last, tt, to, pu }  each new round, when
 //                            the match is won (same r, final scores), and on every open
+//   host → guest, reliable:  { t: 'maze', r, maze }               sudden death: the maze after a wall crumbles
 //   host → guest, reliable:  { t: 'garage', k, rd, to, pu }       picking tanks: both picks, ready flags,
 //                                                                 points to win, power-ups on (1) or off (0)
 //   host → guest, fast:      { t: 's', n, r, at, ph, pt, pz, tk, b, c, m, pw }  full snapshot, ~60 Hz
@@ -23,7 +24,7 @@
 
 import { CELL, MAX_SHELLS, MAX_CRATES, MAX_MINES, MINE_ARM_S, isTankType, isTarget, isPower } from './sim.js';
 
-export const APP = 'ricochet-tanks@5';    // bump @n whenever these messages change
+export const APP = 'ricochet-tanks@6';    // bump @n whenever these messages change
 
 const isInt = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
 const round2 = (v) => Math.round(v * 100) / 100;
@@ -60,6 +61,15 @@ export function parseRound(msg) {
         round: msg.r, maze: { cols, rows, h, v }, scores: msg.scores.slice(), lastResult: msg.last,
         tankTypes: msg.tt.slice(), target: msg.to, powerUps: msg.pu === 1,
     };
+}
+
+// Sudden death: the same maze with a wall gone. Only for the round it was sent in.
+export const mazeMessage = (game) => ({ t: 'maze', r: game.round, maze: game.maze });
+
+export function parseMaze(msg) {
+    if (msg.t !== 'maze' || !isInt(msg.r, 1, MAX_INT) || !isMaze(msg.maze)) return null;
+    const { cols, rows, h, v } = msg.maze;
+    return { round: msg.r, maze: { cols, rows, h, v } };
 }
 
 // ————— Picking tanks —————

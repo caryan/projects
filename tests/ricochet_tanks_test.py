@@ -8,7 +8,7 @@
 
 Reuses the Chrome driver from tests/qr_pair_test.py. Covers the maze and physics in one window,
 each tank type's speed, shell limit and hull hit box, one-keyboard play (picking tanks, driving,
-firing, scoring, winning a match and a rematch), each power-up, the computer opponent (aiming, bank shots,
+firing, scoring, winning a match and a rematch), each power-up, sudden death, the computer opponent (aiming, bank shots,
 finishing off a tank, and a match against it), and two-laptop play in two windows paired by pasted codes: picking tanks on each
 laptop, maze sync, guest driving and firing, a hit and the score reaching both sides,
 disconnect, and Pair again resuming the match. Reads game state through the page's window.ricochetTanks hooks.
@@ -263,6 +263,30 @@ POWERS_JS = r"""
 """
 
 
+# Runs in the page: 40 s into a round, inner walls start to crumble, one every 1.2 s, never the border.
+SUDDEN_JS = r"""
+(() => {
+    const S = window.ricochetTanks.sim, idle = { up: false, down: false, left: false, right: false };
+    const g = S.createGame();
+    S.newMatch(g, [0, 0], 0, false);
+    g.phase = S.PHASE.PLAY;
+    g.tanks.forEach(t => { t.x = -999; t.y = -999; });       // out of harm's way
+    const inner = () => g.maze.h.slice(1, -1).flat().filter(Boolean).length + g.maze.v.flatMap(r => r.slice(1, -1)).filter(Boolean).length;
+    const closed = () => g.maze.h[0].every(Boolean) && g.maze.h[g.maze.rows].every(Boolean) && g.maze.v.every(r => r[0] && r[g.maze.cols]);
+    const crumbled = [];
+    const run = (seconds) => { for (let t = 0; t < seconds; t += S.STEP) S.step(g, S.STEP, [idle, idle], { wallCrumbled: r => crumbled.push(r) }); };
+    g.phaseTime = S.SUDDEN_DEATH_S - 1;
+    const before = inner(), wallRects = g.walls.length;
+    run(0.9);
+    const quietBefore = inner() === before;
+    run(0.2);
+    const oneDown = inner() === before - 1 && crumbled.length === 1;
+    run(S.CRUMBLE_EVERY_S);
+    return { quietBefore, oneDown, anotherEachInterval: inner() === before - 2, borderStaysClosed: closed(), wallsRebuilt: g.walls.length !== wallRects || inner() < before };
+})()
+"""
+
+
 def run_bot_test(browser, base):
     results = []
     check = lambda name, ok, detail="": results.append((name, bool(ok), str(detail)))
@@ -310,6 +334,8 @@ def run_local_test(browser, base):
         check("maze borders are always closed", p["closed"])
         for name, ok in tab.js(POWERS_JS).items():
             check(f"power-ups: {name}", ok)
+        for name, ok in tab.js(SUDDEN_JS).items():
+            check(f"sudden death: {name}", ok)
         hits = tab.js(HITS_JS)
         for name, ok in hits.items():
             check(f"hull hit box: {name}", ok)
@@ -479,6 +505,13 @@ def run_network_test(browser, base):
         tap(A, "Space")
         time.sleep(0.2)
         check("host's own keys drive and fire copper", 0 in A.js(f"{g}.bullets.map(b => b.owner)"))
+
+        # Sudden death: the host's crumbled walls reach the guest.
+        count = f"({g}.maze.h.flat().filter(Boolean).length + {g}.maze.v.flat().filter(Boolean).length)"
+        before = A.js(count)
+        A.js(f"{g}.phaseTime = ricochetTanks.sim.SUDDEN_DEATH_S - 0.05")
+        B.wait(f"{count} < {before}", 3)
+        check("sudden death: crumbled walls reach the guest", True)
 
         A.js(f"{g}.bullets = []")
         A.js(f"(() => {{ const G = {g}, t = G.tanks[0]; G.bullets.push({{ id: 99999, owner: 1, x: t.x - 6, y: t.y, vx: 165, vy: 0, age: 0, armed: true }}); }})()")
