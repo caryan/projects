@@ -7,19 +7,28 @@ export const WALL = 4;               // wall thickness
 export const TANK_R = 13;            // tank collision radius
 export const TANK_LEN = 26, TANK_WID = 20;
 export const BARREL = 17;            // tank centre to muzzle
-export const TANK_SPEED = 100;       // units per second
 export const REVERSE = 0.7;          // reversing is slower
-export const TANK_TURN = 3.4;        // radians per second
 export const BULLET_R = 2.6;
 export const BULLET_SPEED = 165;
 export const BULLET_LIFE = 9;        // seconds
-export const MAX_BULLETS = 5;        // per tank, in the air at once
 export const MAX_PENDING_FIRE = 3;   // queued shots per tank
 export const READY_S = 1.0;          // frozen "Round N" banner at the start of a round
 export const END_S = 2.6;            // time between the first hit and the next round
 export const STEP = 1 / 120;         // fixed simulation step, seconds
 export const MAZE_SIZES = [[7, 5], [8, 5], [8, 6], [9, 6], [10, 6], [10, 7]];
 export const PHASE = { READY: 0, PLAY: 1, END: 2 };
+
+// The tanks a player can pick, by index (the index is what goes over the link). All the same
+// size with the same shells; they trade speed for firepower.
+//   speed: units per second   turn: radians per second   shells: how many it can have in the air at once
+export const TANK_TYPES = [
+    { name: 'Standard', blurb: 'The all-rounder', speed: 100, turn: 3.4, shells: 5 },
+    { name: 'Scout', blurb: 'Fast, but only three shells', speed: 130, turn: 4.0, shells: 3 },
+    { name: 'Heavy', blurb: 'Slow, but seven shells', speed: 75, turn: 2.9, shells: 7 },
+];
+export const MAX_SHELLS = Math.max(...TANK_TYPES.map(t => t.shells));
+export const isTankType = (k) => Number.isInteger(k) && k >= 0 && k < TANK_TYPES.length;
+const typeOf = (game, index) => TANK_TYPES[game.tankTypes[index]] ?? TANK_TYPES[0];
 
 const rand = (n) => Math.floor(Math.random() * n);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -30,6 +39,7 @@ export function createGame() {
         maze: null,                  // { cols, rows, h, v }: h[r][c] wall above cell, v[r][c] wall left of cell
         walls: [],                   // axis-aligned rectangles built from the maze
         tanks: [],                   // { x, y, a, alive }; index 0 copper (host), 1 blue (guest)
+        tankTypes: [0, 0],           // index into TANK_TYPES per tank, fixed for a match
         bullets: [],                 // { id, owner, x, y, vx, vy, age, armed }
         nextBulletId: 1,
         pendingFire: [0, 0],         // shots waiting for the next step, per tank
@@ -125,7 +135,9 @@ export function newRound(game) {
     game.phaseTime = 0;
 }
 
-export function newMatch(game) {
+// tankTypes: each player's pick from TANK_TYPES (defaults to the last match's).
+export function newMatch(game, tankTypes = game.tankTypes) {
+    game.tankTypes = tankTypes.map(k => (isTankType(k) ? k : 0));
     game.scores = [0, 0];
     game.lastResult = null;
     game.round = 0;
@@ -210,7 +222,7 @@ function moveBullet(walls, b, dt) {
 
 function fire(game, index, events) {
     const t = game.tanks[index];
-    if (!t.alive || game.bullets.filter(b => b.owner === index).length >= MAX_BULLETS) return;
+    if (!t.alive || game.bullets.filter(b => b.owner === index).length >= typeOf(game, index).shells) return;
     const b = {
         id: game.nextBulletId++, owner: index, x: t.x, y: t.y,
         vx: Math.cos(t.a) * BULLET_SPEED, vy: Math.sin(t.a) * BULLET_SPEED, age: 0, armed: false,
@@ -234,12 +246,13 @@ export function step(game, dt, inputs, events = {}) {
         if (!canDrive) { game.pendingFire[i] = 0; return; }
         if (!t.alive) return;
         const input = inputs[i];
+        const type = typeOf(game, i);
         const turn = (input.right ? 1 : 0) - (input.left ? 1 : 0);
         const drive = (input.up ? 1 : 0) - (input.down ? REVERSE : 0);
-        const a = t.a + turn * TANK_TURN * dt;
+        const a = t.a + turn * type.turn * dt;
         t.a = Math.atan2(Math.sin(a), Math.cos(a));
-        t.x += Math.cos(t.a) * drive * TANK_SPEED * dt;
-        t.y += Math.sin(t.a) * drive * TANK_SPEED * dt;
+        t.x += Math.cos(t.a) * drive * type.speed * dt;
+        t.y += Math.sin(t.a) * drive * type.speed * dt;
         pushOutOfWalls(game.walls, t);
         if (game.pendingFire[i] > 0) { game.pendingFire[i]--; fire(game, i, events); }
     });

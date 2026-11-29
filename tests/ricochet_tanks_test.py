@@ -7,9 +7,10 @@
     uv run tests/ricochet_tanks_test.py
 
 Reuses the Chrome driver from tests/qr_pair_test.py. Covers the maze and physics in one window,
-one-keyboard play, and two-laptop play in two windows paired by pasted codes: maze sync, guest
-driving and firing, a hit and the score reaching both sides, disconnect, and Pair again
-resuming the match. Reads game state through the page's window.ricochetTanks hooks.
+each tank type's speed and shell limit, one-keyboard play (picking tanks, driving, firing,
+scoring), and two-laptop play in two windows paired by pasted codes: picking tanks on each
+laptop, maze sync, guest driving and firing, a hit and the score reaching both sides,
+disconnect, and Pair again resuming the match. Reads game state through the page's window.ricochetTanks hooks.
 """
 import json, pathlib, sys, time
 
@@ -18,8 +19,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from qr_pair_test import CHROME, REPO, Browser, report, serve  # noqa: E402
 
 KEYS = {  # code: (key, windowsVirtualKeyCode)
-    "KeyW": ("w", 87), "KeyQ": ("q", 81), "KeyM": ("m", 77), "Space": (" ", 32),
-    "ArrowUp": ("ArrowUp", 38), "ArrowLeft": ("ArrowLeft", 37),
+    "KeyW": ("w", 87), "KeyS": ("s", 83), "KeyQ": ("q", 81), "KeyM": ("m", 77), "Space": (" ", 32),
+    "ArrowUp": ("ArrowUp", 38), "ArrowDown": ("ArrowDown", 40), "ArrowLeft": ("ArrowLeft", 37),
 }
 
 
@@ -62,6 +63,32 @@ PHYSICS_JS = r"""
 """
 
 
+# Runs in the page: each tank type in an empty walled arena, driving forward for 0.2 s and then
+# trying to fire ten shells. Returns, per type, how far it went and how many shells flew.
+TANK_TYPES_JS = r"""
+(() => {
+    const S = window.ricochetTanks.sim, cols = 7, rows = 5;
+    const idle = { up: false, down: false, left: false, right: false };
+    return S.TANK_TYPES.map((type, k) => {
+        const g = S.createGame();
+        S.newMatch(g, [k, k]);
+        g.maze = {
+            cols, rows,
+            h: Array.from({ length: rows + 1 }, (_, r) => Array(cols).fill(r === 0 || r === rows ? 1 : 0)),
+            v: Array.from({ length: rows }, () => Array.from({ length: cols + 1 }, (_, c) => (c === 0 || c === cols ? 1 : 0))),
+        };
+        g.walls = S.buildWalls(g.maze);
+        g.tanks = [{ x: 90, y: 90, a: 0, alive: true }, { x: 330, y: 270, a: Math.PI, alive: true }];
+        g.phase = S.PHASE.PLAY;
+        for (let n = 0; n < 24; n++) S.step(g, S.STEP, [{ ...idle, up: true }, idle]);
+        const moved = g.tanks[0].x - 90;
+        for (let n = 0; n < 10; n++) { S.queueFire(g, 0); S.step(g, S.STEP, [idle, idle]); }
+        return { name: type.name, speed: type.speed, shells: type.shells, moved, fired: g.bullets.filter(b => b.owner === 0).length };
+    });
+})()
+"""
+
+
 def run_local_test(browser, base):
     results = []
     check = lambda name, ok, detail="": results.append((name, bool(ok), str(detail)))
@@ -72,10 +99,24 @@ def run_local_test(browser, base):
         p = tab.js(PHYSICS_JS)
         check("200 random mazes are all connected", p["connected"])
         check("maze borders are always closed", p["closed"])
+        for t in tab.js(TANK_TYPES_JS):
+            check(f"{t['name']} drives at its speed", abs(t["moved"] - t["speed"] * 0.2) < 0.5, f"{t['moved']:.1f} units in 0.2 s")
+            check(f"{t['name']} has at most {t['shells']} shells in the air", t["fired"] == t["shells"], f"{t['fired']} of 10 fired")
 
         tab.js("document.getElementById('mode-local').click()")
-        tab.wait(f"{g}.maze && {g}.phase === 1", 5)
-        check("one-keyboard mode starts round 1", tab.js(f"{g}.round") == 1)
+        tab.wait("ricochetTanks.garage.open", 5)
+        check("one-keyboard mode opens the tank picker", tab.js("!document.getElementById('garage').hidden && document.getElementById('arena').hidden"))
+        tap(tab, "KeyS")                      # copper: Standard → Scout
+        tap(tab, "ArrowDown")                 # blue: Standard → Scout → Heavy
+        tap(tab, "ArrowDown")
+        check("W/S and arrows pick each player's tank", tab.js("ricochetTanks.garage.picks") == [1, 2], tab.js("ricochetTanks.garage.picks"))
+        tap(tab, "KeyQ")
+        check("one player ready isn't enough", tab.js("ricochetTanks.garage.open && ricochetTanks.garage.ready[0]"))
+        tap(tab, "KeyM")
+        tab.wait(f"!ricochetTanks.garage.open && {g}.maze && {g}.phase === 1", 5)
+        check("both ready starts round 1", tab.js(f"{g}.round") == 1)
+        check("the match uses the picked tanks", tab.js(f"{g}.tankTypes") == [1, 2], tab.js(f"{g}.tankTypes"))
+        check("the bar shows each tank type", tab.js("document.getElementById('type-0').textContent + ' ' + document.getElementById('type-1').textContent") == "· Scout · Heavy")
         before = tab.js(f"{g}.tanks.map(t => [t.x, t.y, t.a])")
         hold(tab, "KeyW", 0.4)
         hold(tab, "ArrowLeft", 0.3)
@@ -85,12 +126,19 @@ def run_local_test(browser, base):
         check("left arrow turns blue", abs(after[1][2] - before[1][2]) > 0.3, f"{after[1][2] - before[1][2]:.2f} rad")
         tap(tab, "KeyQ")
         tap(tab, "KeyM")
-        time.sleep(0.1)
+        # Read the shells as soon as both fly: a tank just driven up to a wall can be hit by its
+        # own shell coming straight back a few tenths of a second later.
+        try:
+            tab.wait(f"{g}.bullets.length >= 2", 2)
+        except Exception:
+            pass
         owners = tab.js(f"{g}.bullets.map(b => b.owner)")
         check("Q and M fire one shell each", sorted(owners) == [0, 1], owners)
 
-        # Shells bounce around a long time without ever leaving the maze.
-        tab.js(f"""(() => {{ const G = {g}; G.tanks.forEach(t => {{ t.x = -999; t.y = -999; }}); G.bullets = [];
+        # Shells bounce around a long time without ever leaving the maze. (Both tanks revived
+        # and parked outside, in case a stray shell above already ended the round.)
+        tab.js(f"""(() => {{ const G = {g}; G.phase = 1; G.phaseTime = 0;
+            G.tanks.forEach(t => {{ t.x = -999; t.y = -999; t.alive = true; }}); G.bullets = [];
             for (let i = 0; i < 10; i++) {{ const a = i * 0.63 + 0.1;
             G.bullets.push({{ id: 1000 + i, owner: 0, x: 30, y: 30, vx: Math.cos(a) * 165, vy: Math.sin(a) * 165, age: -60, armed: true }}); }} }})()""")
         time.sleep(3)
@@ -101,7 +149,10 @@ def run_local_test(browser, base):
 
         # A shell aimed at blue scores copper a point once the round ends.
         tab.js("document.getElementById('new-match-btn').click()")
-        tab.wait(f"{g}.phase === 1", 5)
+        check("New match goes back to the picker, keeping the picks", tab.js("ricochetTanks.garage.open") and tab.js("ricochetTanks.garage.picks") == [1, 2])
+        tap(tab, "KeyQ")
+        tap(tab, "KeyM")
+        tab.wait(f"!ricochetTanks.garage.open && {g}.round === 1 && {g}.phase === 1", 5)
         tab.js(f"(() => {{ const G = {g}, t = G.tanks[1]; G.bullets.push({{ id: 9999, owner: 0, x: t.x - 6, y: t.y, vx: 165, vy: 0, age: 0, armed: true }}); }})()")
         tab.wait(f"{g}.round === 2", 6)
         check("a hit on blue scores copper a point", tab.js(f"{g}.scores") == [1, 0], tab.js(f"{g}.scores"))
@@ -143,7 +194,25 @@ def run_network_test(browser, base):
             t.wait("document.readyState === 'complete' && window.ricochetTanks", 20)
         pair(first=True)
         check("pairs by pasted codes", A.js("ricochetTanks.mode") == "host" and B.js("ricochetTanks.mode") == "guest")
-        B.wait(f"{g}.maze", 5)
+        B.wait("ricochetTanks.garage.open", 5)
+        check("both laptops open the tank picker", A.js("ricochetTanks.garage.open"))
+        check("each laptop can only pick its own tank", A.js("document.querySelector('#garage-1 .tank-option').disabled")
+              and B.js("document.querySelector('#garage-0 .tank-option').disabled") and not B.js("document.querySelector('#garage-1 .tank-option').disabled"))
+        tap(B, "ArrowDown")
+        tap(B, "ArrowDown")
+        A.wait("ricochetTanks.garage.picks[1] === 2", 5)
+        check("guest's pick reaches the host", True)
+        tap(A, "KeyS")
+        B.wait("ricochetTanks.garage.picks[0] === 1", 5)
+        check("host's pick reaches the guest", True)
+        tap(B, "Space")
+        A.wait("ricochetTanks.garage.ready[1]", 5)
+        check("guest's ready reaches the host, which waits for its own", A.js("ricochetTanks.garage.open"))
+        tap(A, "Space")
+        B.wait(f"!ricochetTanks.garage.open && {g}.maze", 5)
+        check("both ready starts the match on both laptops", not A.js("ricochetTanks.garage.open"))
+        check("both laptops know the tank types", A.js(f"{g}.tankTypes") == [1, 2] and B.js(f"{g}.tankTypes") == [1, 2], B.js(f"{g}.tankTypes"))
+        check("guest's bar shows the tank types", B.js("document.getElementById('type-1').textContent") == "· Heavy")
         same = A.js(f"JSON.stringify({g}.maze)") == B.js(f"JSON.stringify({g}.maze)")
         check("guest gets the host's maze", same and B.js(f"{g}.round") == A.js(f"{g}.round"))
         A.wait(f"{g}.phase === 1", 5)

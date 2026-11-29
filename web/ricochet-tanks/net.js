@@ -2,16 +2,22 @@
 // keys and draws what the host sends back. Pairing and the link itself come from
 // web/lib/qr-pair.js (see web/lib/qr-pair.md).
 //
-//   host → guest, reliable:  { t: 'round', r, maze, scores, last }   each new round, and on every open
+//   host → guest, reliable:  { t: 'round', r, maze, scores, last, tt }  each new round, and on every open
+//   host → guest, reliable:  { t: 'garage', k, rd }               picking tanks: both picks and ready flags
 //   host → guest, fast:      { t: 's', n, r, at, ph, pt, pz, tk, b }  full snapshot, ~60 Hz
+//   guest → host, reliable:  { t: 'pick', k, rd }                 the guest's tank pick and ready flag
 //   guest → host, fast:      { t: 'in', n, k, f }                    keys bitmask + fire-press count
+//
+// Between matches both laptops show the tank picker (the "garage"). The host owns it: it opens
+// it, echoes both picks with 'garage', and starts the match once both are ready, which the
+// guest learns from the next 'round' (carrying the tank types, tt).
 //
 // Fast messages are numbered (n) so late or duplicate ones are dropped, and always carry full
 // state so a lost one is healed by the next. Everything incoming is validated here before use.
 
-import { CELL, MAX_BULLETS } from './sim.js';
+import { CELL, MAX_SHELLS, isTankType } from './sim.js';
 
-export const APP = 'ricochet-tanks@1';    // bump @n whenever these messages change
+export const APP = 'ricochet-tanks@2';    // bump @n whenever these messages change
 
 const isInt = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
 const round2 = (v) => Math.round(v * 100) / 100;
@@ -29,7 +35,7 @@ export function parseInput(msg) {
 }
 
 // ————— Rounds —————
-export const roundMessage = (game) => ({ t: 'round', r: game.round, maze: game.maze, scores: game.scores, last: game.lastResult });
+export const roundMessage = (game) => ({ t: 'round', r: game.round, maze: game.maze, scores: game.scores, last: game.lastResult, tt: game.tankTypes });
 
 const isBitGrid = (g, rows, cols) => Array.isArray(g) && g.length === rows
     && g.every(row => Array.isArray(row) && row.length === cols && row.every(x => x === 0 || x === 1));
@@ -39,9 +45,27 @@ const isMaze = (m) => m && typeof m === 'object' && isInt(m.cols, 3, 16) && isIn
 export function parseRound(msg) {
     if (msg.t !== 'round' || !isInt(msg.r, 1, MAX_INT) || !isMaze(msg.maze)) return null;
     if (!Array.isArray(msg.scores) || msg.scores.length !== 2 || !msg.scores.every(s => isInt(s, 0, 1e6))) return null;
-    if (!(msg.last === null || isInt(msg.last, -1, 1))) return null;
+    if (!(msg.last === null || isInt(msg.last, -1, 1)) || !isTankPair(msg.tt)) return null;
     const { cols, rows, h, v } = msg.maze;
-    return { round: msg.r, maze: { cols, rows, h, v }, scores: msg.scores.slice(), lastResult: msg.last };
+    return { round: msg.r, maze: { cols, rows, h, v }, scores: msg.scores.slice(), lastResult: msg.last, tankTypes: msg.tt.slice() };
+}
+
+// ————— Picking tanks —————
+const isTankPair = (k) => Array.isArray(k) && k.length === 2 && k.every(isTankType);
+const isFlagPair = (rd) => Array.isArray(rd) && rd.length === 2 && rd.every(x => x === 0 || x === 1);
+
+export const garageMessage = (picks, ready) => ({ t: 'garage', k: picks.slice(), rd: ready.map(r => (r ? 1 : 0)) });
+
+export function parseGarage(msg) {
+    if (msg.t !== 'garage' || !isTankPair(msg.k) || !isFlagPair(msg.rd)) return null;
+    return { picks: msg.k.slice(), ready: msg.rd.map(r => r === 1) };
+}
+
+export const pickMessage = (k, ready) => ({ t: 'pick', k, rd: ready ? 1 : 0 });
+
+export function parsePick(msg) {
+    if (msg.t !== 'pick' || !isTankType(msg.k) || !(msg.rd === 0 || msg.rd === 1)) return null;
+    return { k: msg.k, ready: msg.rd === 1 };
 }
 
 // ————— Snapshots —————
@@ -63,7 +87,7 @@ export function parseSnapshot(msg, maze) {
     const isTank = (t) => Array.isArray(t) && t.length === 4 && inWorld(t[0], t[1]) && Number.isFinite(t[2]) && (t[3] === 0 || t[3] === 1);
     const isBullet = (b) => Array.isArray(b) && b.length === 3 && isInt(b[0], 1, MAX_INT) && inWorld(b[1], b[2]);
     if (!Array.isArray(msg.tk) || msg.tk.length !== 2 || !msg.tk.every(isTank)) return null;
-    if (!Array.isArray(msg.b) || msg.b.length > 2 * MAX_BULLETS || !msg.b.every(isBullet)) return null;
+    if (!Array.isArray(msg.b) || msg.b.length > 2 * MAX_SHELLS || !msg.b.every(isBullet)) return null;
     return { n: msg.n, r: msg.r, at: msg.at, ph: msg.ph, pt: msg.pt, pz: msg.pz, tk: msg.tk, b: msg.b };
 }
 

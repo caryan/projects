@@ -3,6 +3,14 @@
 
 import { CELL, TANK_R, TANK_LEN, TANK_WID, BARREL, BULLET_R } from './sim.js';
 
+// How each tank type looks, by TANK_TYPES index: standard, scout (narrow, thin barrel, chevron),
+// heavy (broad, thick barrel with a muzzle brake, square turret).
+const TANK_LOOKS = [
+    { len: TANK_LEN, wid: TANK_WID, tread: 5, barrel: 4, turret: 6 },
+    { len: TANK_LEN, wid: TANK_WID - 4, tread: 4, barrel: 2.6, turret: 4.6, chevron: true },
+    { len: TANK_LEN + 1, wid: TANK_WID + 3, tread: 6, barrel: 5.5, turret: 6.2, brake: true, squareTurret: true },
+];
+
 export function createRenderer(canvas) {
     const ctx = canvas.getContext('2d');
     let palette = {};
@@ -19,27 +27,39 @@ export function createRenderer(canvas) {
     readPalette();
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', readPalette);
 
-    const fillRounded = (x, y, w, h, r) => { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.fill(); };
-
-    function drawTank(t, colour) {
-        ctx.save();
-        ctx.translate(t.x, t.y);
-        ctx.rotate(t.a);
-        ctx.fillStyle = palette.ink;                     // treads
-        fillRounded(-TANK_LEN / 2, -TANK_WID / 2, TANK_LEN, 5, 2);
-        fillRounded(-TANK_LEN / 2, TANK_WID / 2 - 5, TANK_LEN, 5, 2);
-        ctx.fillStyle = colour;                          // hull
-        fillRounded(-TANK_LEN / 2 + 2, -TANK_WID / 2 + 3, TANK_LEN - 4, TANK_WID - 6, 3);
-        ctx.fillStyle = palette.ink;                     // barrel
-        ctx.fillRect(0, -2, BARREL + 1, 4);
-        ctx.beginPath();                                 // turret
-        ctx.arc(0, 0, 6, 0, Math.PI * 2);
-        ctx.fillStyle = colour;
-        ctx.fill();
-        ctx.lineWidth = 1.5;
-        ctx.strokeStyle = palette.ink;
-        ctx.stroke();
-        ctx.restore();
+    // Draws a tank of the given type at (t.x, t.y) facing t.a. Every type has the same collision
+    // circle; the look just tells them apart at a glance.
+    function drawTank(c, t, colour, type = 0) {
+        const look = TANK_LOOKS[type] ?? TANK_LOOKS[0];
+        const len = look.len, wid = look.wid, tread = look.tread;
+        const rounded = (x, y, w, h, r) => { c.beginPath(); c.roundRect(x, y, w, h, r); c.fill(); };
+        c.save();
+        c.translate(t.x, t.y);
+        c.rotate(t.a);
+        c.fillStyle = palette.ink;                       // treads
+        rounded(-len / 2, -wid / 2, len, tread, 2);
+        rounded(-len / 2, wid / 2 - tread, len, tread, 2);
+        c.fillStyle = colour;                            // hull
+        rounded(-len / 2 + 2, -wid / 2 + tread - 2, len - 4, wid - 2 * tread + 4, 3);
+        if (look.chevron) {                              // scout: a speed chevron on the back deck
+            c.strokeStyle = palette.surface;
+            c.lineWidth = 1.6;
+            c.beginPath();
+            c.moveTo(-len / 2 + 4, -3); c.lineTo(-len / 2 + 7.5, 0); c.lineTo(-len / 2 + 4, 3);
+            c.stroke();
+        }
+        c.fillStyle = palette.ink;                       // barrel
+        c.fillRect(0, -look.barrel / 2, BARREL + 1, look.barrel);
+        if (look.brake) c.fillRect(BARREL - 3, -look.barrel / 2 - 1.5, 4, look.barrel + 3);   // heavy: muzzle brake
+        c.beginPath();                                   // turret
+        if (look.squareTurret) c.roundRect(-look.turret, -look.turret, 2 * look.turret, 2 * look.turret, 2.5);
+        else c.arc(0, 0, look.turret, 0, Math.PI * 2);
+        c.fillStyle = colour;
+        c.fill();
+        c.lineWidth = 1.5;
+        c.strokeStyle = palette.ink;
+        c.stroke();
+        c.restore();
     }
 
     function drawBanner({ title, subtitle }, w, h) {
@@ -87,7 +107,24 @@ export function createRenderer(canvas) {
 
         clearEffects() { debris = []; },
 
-        // maze/walls: the round's maze; view: { tanks, bullets } or null; banner: { title, subtitle } or null
+        // A tank on its own small canvas, for the tank picker. Re-call after a palette change.
+        drawPreview(preview, type, index) {
+            const dpr = window.devicePixelRatio || 1;
+            const w = preview.clientWidth || 64, h = preview.clientHeight || 44;
+            preview.width = Math.round(w * dpr);
+            preview.height = Math.round(h * dpr);
+            const c = preview.getContext('2d');
+            const s = Math.min(w, h) / 30;
+            c.setTransform(dpr * s, 0, 0, dpr * s, 0, 0);
+            c.clearRect(0, 0, w / s, h / s);
+            drawTank(c, { x: w / s / 2 - 4, y: h / s / 2, a: 0 }, palette.tanks[index], type);
+        },
+
+        onPaletteChange(callback) {
+            matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { readPalette(); callback(); });
+        },
+
+        // maze/walls: the round's maze; view: { tanks, bullets, types } or null; banner: { title, subtitle } or null
         draw(maze, walls, view, banner, dt) {
             for (const p of debris) {
                 p.life -= dt;
@@ -125,7 +162,7 @@ export function createRenderer(canvas) {
                 ctx.fillStyle = palette.ink;
                 for (const r of walls) ctx.fillRect(r.x, r.y, r.w, r.h);
                 if (view) {
-                    view.tanks.forEach((t, i) => { if (t.alive) drawTank(t, palette.tanks[i]); });
+                    view.tanks.forEach((t, i) => { if (t.alive) drawTank(ctx, t, palette.tanks[i], view.types?.[i]); });
                     ctx.fillStyle = palette.ink;
                     for (const b of view.bullets) {
                         ctx.beginPath();

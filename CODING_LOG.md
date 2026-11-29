@@ -11,6 +11,11 @@ Get the usage numbers for the current session with `uv run python/session_usage.
 - **Tokens:** N in · N cache write · N cache read · N out · ~$N est. at API list prices
 -->
 
+## 2026-11-29 · Ricochet Tanks (update: tank types) · `web/ricochet-tanks.html`
+- **Precis:** Players now pick a tank before each match: Standard (speed 100, five shells in the air), Scout (130 and turns faster, three shells) or Heavy (75 and turns slower, seven shells). All three keep the same collision size and shell speed, so speed against firepower is the only trade. They're drawn differently: the Scout is narrow with a chevron and the Heavy is broad with a muzzle brake. The picker ("garage") is driven by up/down plus fire-to-ready, or by clicking, and the match starts once both players are ready. In two-laptop mode the host owns it: the guest sends `pick` messages, the host echoes `garage` state, and the tank types ride on each `round` message (protocol bumped to `ricochet-tanks@2`). Tests now check each type's speed and shell cap in the sim and the picking flow on one keyboard and over the link. A fire check that could fail when a tank's own shell bounced back off a nearby wall was also fixed.
+- **Harness / model:** Claude Code 2.1.332 · claude-opus-5-5 (18 calls)
+- **Tokens:** 36 in · 102.4k cache write · 1.59M cache read · 43.9k out · ~$2.02 est. at API list prices
+
 ## 2026-11-27 · Ricochet Tanks (new) · `web/ricochet-tanks.html`
 - **Precis:** Two-player tank duel in a random maze with shells that bounce off walls, playable on one keyboard or on two laptops linked through `lib/qr-pair.js`. The maze is a depth-first walk with a quarter of the leftover inner walls knocked out to add loops. Shells are swept as rays against radius-grown wall rectangles so they reflect cleanly and never tunnel. Over the link the host is authoritative: the guest sends a key bitmask and a fire-press count on the fast channel, and draws ~60 Hz host snapshots interpolated 35 ms behind the shared clock. Mazes and scores go on the reliable channel, and Pair again resumes the match. It's the first app split into a page plus ES modules (`web/ricochet-tanks/`: sim, net, render, main; noted in CLAUDE.md), with headless tests in `tests/ricochet_tanks_test.py` that reuse the qr-pair harness.
 - **Harness / model:** Claude Code 2.1.332 · claude-opus-5-5 (24 calls)

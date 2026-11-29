@@ -5,8 +5,12 @@
 // Pairing comes from the shared library: see web/lib/qr-pair.md.
 
 import { mountPairing } from '../lib/qr-pair.js';
-import { createGame, newMatch, step, queueFire, makeMaze, buildWalls, PHASE, STEP } from './sim.js';
-import { APP, maskToInput, inputMessage, parseInput, roundMessage, parseRound, snapshotMessage, parseSnapshot, interpolate } from './net.js';
+import * as sim from './sim.js';
+import { createGame, newMatch, step, queueFire, makeMaze, buildWalls, PHASE, STEP, TANK_TYPES, MAX_SHELLS } from './sim.js';
+import {
+    APP, maskToInput, inputMessage, parseInput, roundMessage, parseRound, snapshotMessage, parseSnapshot, interpolate,
+    garageMessage, parseGarage, pickMessage, parsePick,
+} from './net.js';
 import { createRenderer } from './render.js';
 
 const $ = (id) => document.getElementById(id);
@@ -81,9 +85,148 @@ function afterNewRound() {
     if (mode === 'host' && link?.isOpen) link.send(roundMessage(game));
 }
 
-function startNewMatch() {
-    newMatch(game);
-    afterNewRound();
+// ————— Garage: picking tanks before a match —————
+// One-keyboard: both players pick on this laptop. Host: owns the garage, and picks[1] and
+// ready[1] come from the guest's 'pick' messages. Guest: picks[1] and ready[1] are its own,
+// and the host's side (and whether the garage is open at all) come from 'garage' messages.
+const garage = { open: false, picks: [0, 0], ready: [false, false] };
+const myIndex = () => (mode === 'guest' ? 1 : 0);
+const canPick = (i) => mode === 'local' || i === myIndex();
+
+function openGarage() {
+    garage.open = true;
+    garage.ready = [false, false];
+    if (mode === 'host' && link?.isOpen) link.send(garageMessage(garage.picks, garage.ready));
+    updateGarageView();
+}
+
+function choose(i, k) {
+    if (!garage.open || !canPick(i) || !sim.isTankType(k)) return;
+    garage.picks[i] = k;
+    garage.ready[i] = false;           // changing your mind takes back "ready"
+    garageChanged();
+}
+const cycle = (i, delta) => choose(i, (garage.picks[i] + delta + TANK_TYPES.length) % TANK_TYPES.length);
+
+function toggleReady(i) {
+    if (!garage.open || !canPick(i)) return;
+    garage.ready[i] = !garage.ready[i];
+    garageChanged();
+}
+
+// After any change: tell the other laptop, and start once both players are ready.
+function garageChanged() {
+    if (link?.isOpen) {
+        if (mode === 'guest') link.send(pickMessage(garage.picks[1], garage.ready[1]));
+        if (mode === 'host') link.send(garageMessage(garage.picks, garage.ready));
+    }
+    if (mode !== 'guest' && garage.ready.every(Boolean)) startMatch();
+    else renderGarage();
+}
+
+function startMatch() {
+    garage.open = false;
+    garage.ready = [false, false];
+    newMatch(game, garage.picks);
+    afterNewRound();                   // the host's 'round' tells the guest the match is on
+    updateGarageView();
+}
+
+// The picker columns, built once: a button per tank type with a preview and its stats.
+const el = (tag, className, text) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text) node.textContent = text;
+    return node;
+};
+const fastest = Math.max(...TANK_TYPES.map(t => t.speed));
+const garageCols = [0, 1].map((i) => {
+    const col = $(`garage-${i}`);
+    const head = el('div', 'garage-head');
+    const swatch = el('span', 'swatch');
+    swatch.style.background = i === 0 ? 'var(--copper)' : 'var(--guest)';
+    const title = el('h2');
+    const state = el('span', 'garage-state');
+    head.append(swatch, title, state);
+    const list = el('div', 'tank-options');
+    list.setAttribute('role', 'group');
+    const previews = [];
+    const options = TANK_TYPES.map((type, k) => {
+        const button = el('button', 'tank-option');
+        button.type = 'button';
+        button.dataset.tank = k;
+        const preview = el('canvas');
+        previews.push(preview);
+        const stats = el('span', 'stats');
+        const speedRow = el('span', 'row', 'speed');
+        const meter = el('span', 'meter');
+        const fill = el('i');
+        fill.style.width = `${Math.round(type.speed / fastest * 100)}%`;
+        meter.append(fill);
+        speedRow.append(meter);
+        const shellRow = el('span', 'row', 'shells');
+        const pips = el('span', 'pips');
+        for (let n = 0; n < MAX_SHELLS; n++) pips.append(el('i', n < type.shells ? 'on' : ''));
+        shellRow.append(pips);
+        stats.append(speedRow, shellRow);
+        button.append(preview, el('span', 'name', type.name), stats, el('span', 'blurb', type.blurb));
+        button.setAttribute('aria-label', `${type.name}: ${type.blurb}`);
+        // Buttons give up focus after a click, so Space can't press them again.
+        button.addEventListener('click', (event) => { event.currentTarget.blur(); choose(i, k); });
+        list.append(button);
+        return button;
+    });
+    const readyButton = el('button', 'ready-btn');
+    readyButton.type = 'button';
+    readyButton.addEventListener('click', (event) => { event.currentTarget.blur(); toggleReady(i); });
+    col.append(head, list, readyButton);
+    return { col, title, state, options, previews, readyButton };
+});
+const drawPreviews = () => garageCols.forEach(({ previews }, i) => previews.forEach((c, k) => renderer.drawPreview(c, k, i)));
+drawPreviews();
+renderer.onPaletteChange(drawPreviews);
+
+function renderGarage() {
+    const network = mode === 'host' || mode === 'guest';
+    const readyKeys = mode === 'local' ? ['Q', 'M'] : ['Space', 'Space'];
+    garageCols.forEach((view, i) => {
+        const colour = i === 0 ? 'Copper' : 'Blue';
+        const mine = canPick(i);
+        view.title.textContent = network ? `${colour} (${mine ? 'you' : 'them'})` : colour;
+        const away = network && !mine && !link?.isOpen;
+        view.state.textContent = away ? 'Not connected' : garage.ready[i] ? 'Ready' : 'Choosing…';
+        view.col.classList.toggle('ready', garage.ready[i]);
+        view.options.forEach((button, k) => {
+            button.setAttribute('aria-pressed', String(garage.picks[i] === k));
+            button.disabled = !mine;
+        });
+        view.readyButton.hidden = !mine;
+        view.readyButton.textContent = garage.ready[i] ? `Ready ✓ (${readyKeys[i]} to undo)` : `Ready (${readyKeys[i]})`;
+    });
+}
+
+// Show the garage or the arena, whichever this moment needs.
+function updateGarageView() {
+    $('garage').hidden = !garage.open;
+    $('arena').hidden = garage.open;
+    $('controls-hint').hidden = garage.open;
+    renderGarage();
+    updateScoreboard();
+}
+
+// Keys in the garage: up/down (or left/right) to choose, fire to say ready.
+function garageKey(code) {
+    if (mode === 'local') {
+        LOCAL_KEYS.forEach((map, i) => {
+            if (code === map.up || code === map.left) cycle(i, -1);
+            else if (code === map.down || code === map.right) cycle(i, 1);
+            else if (code === map.fire) toggleReady(i);
+        });
+        return;
+    }
+    const direction = { KeyW: -1, KeyA: -1, ArrowUp: -1, ArrowLeft: -1, KeyS: 1, KeyD: 1, ArrowDown: 1, ArrowRight: 1 }[code];
+    if (direction) cycle(myIndex(), direction);
+    else if (NET_FIRE_KEYS.has(code)) toggleReady(myIndex());
 }
 
 // ————— Keyboard —————
@@ -112,6 +255,7 @@ window.addEventListener('keydown', (event) => {
     if (GAME_KEYS.has(event.code)) event.preventDefault();
     sound.unlock();
     if (event.repeat) return;
+    if (garage.open) { garageKey(event.code); return; }
     keys.add(event.code);
     if (mode === 'local') {
         LOCAL_KEYS.forEach((map, i) => { if (event.code === map.fire) queueFire(game, i); });
@@ -137,6 +281,13 @@ function resetLinkState() {
 
 // Host: the guest's keys. The fire count only ever grows; the host fires the difference.
 function onHostMessage(msg) {
+    if (msg.t === 'pick') {
+        const pick = parsePick(msg);
+        if (!pick) return;
+        garage.picks[1] = pick.k;      // mid-match, the pick waits for the next garage
+        if (garage.open) { garage.ready[1] = pick.ready; garageChanged(); }
+        return;
+    }
     const input = parseInput(msg);
     if (!input || input.n <= host.lastInputSeq) return;      // junk, stale or duplicate
     host.lastInputSeq = input.n;
@@ -146,15 +297,25 @@ function onHostMessage(msg) {
 }
 
 function onGuestMessage(msg) {
-    if (msg.t === 'round') {
+    if (msg.t === 'garage') {
+        const state = parseGarage(msg);
+        if (!state) return;
+        if (!garage.open) garage.ready[1] = false;   // a fresh garage: nobody is ready yet
+        garage.open = true;
+        garage.picks[0] = state.picks[0];
+        garage.ready[0] = state.ready[0];
+        updateGarageView();
+    } else if (msg.t === 'round') {
         const round = parseRound(msg);
         if (!round) return;
         Object.assign(game, round);
         game.walls = buildWalls(game.maze);
         guest.snapshots = [];
         guest.newestBulletId = 0;
+        garage.open = false;
+        garage.ready = [false, false];
         renderer.clearEffects();
-        updateScoreboard();
+        updateGarageView();
     } else if (msg.t === 's') {
         const snap = parseSnapshot(msg, game.maze);
         // Snapshots from another round can overtake the reliable 'round' message: skip them.
@@ -198,12 +359,17 @@ function onConnected(newLink, { reconnected }) {
     link.onmessage = mode === 'host' ? onHostMessage : onGuestMessage;
     link.onstatechange = showConnectionState;
     if (mode === 'host') {
-        // The same laptop as before: carry on with the match. Someone new: start afresh.
-        if (!game.maze || !reconnected) startNewMatch();
-        else link.send(roundMessage(game));
+        // The same laptop as before: carry on where we were. Someone new: pick tanks afresh.
+        garage.ready[1] = false;
+        if (!reconnected || (!game.maze && !garage.open)) openGarage();
+        else link.send(garage.open ? garageMessage(garage.picks, garage.ready) : roundMessage(game));
     } else {
+        // Wait for the host to say whether we're picking tanks or mid-match.
         game.maze = null;
         game.walls = [];
+        garage.open = false;
+        garage.ready = [false, false];
+        link.send(pickMessage(garage.picks[1], false));
     }
     showGame();
     showConnectionState('connected');
@@ -216,7 +382,11 @@ function showConnectionState(state, reason) {
     $('conn-status').className = `conn ${state}`;
     $('play-bar').className = `play-bar ${state}`;
     $('leave-btn').textContent = state === 'closed' ? 'Pair again' : 'Disconnect';
-    if (state === 'closed') keys.clear();
+    if (state === 'closed') {
+        keys.clear();
+        if (mode === 'host') garage.ready[1] = false;
+    }
+    renderGarage();
 }
 
 // ————— Screens —————
@@ -237,7 +407,10 @@ function showGame() {
     $('controls-hint').innerHTML = network
         ? `You drive the <strong>${you === 0 ? 'copper' : 'blue'}</strong> tank: <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or arrow keys to drive, <kbd>Space</kbd> to fire.`
         : 'Copper: <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> drive, <kbd>Q</kbd> fire. &nbsp; Blue: arrow keys drive, <kbd>M</kbd> fire.';
-    updateScoreboard();
+    $('garage-hint').innerHTML = network
+        ? 'Pick your tank with <kbd>W</kbd> / <kbd>S</kbd> or <kbd>↑</kbd> / <kbd>↓</kbd> (or click one), then press <kbd>Space</kbd> when you\'re ready. The match starts when you both are.'
+        : 'Copper: <kbd>W</kbd> / <kbd>S</kbd> to choose, <kbd>Q</kbd> when ready. &nbsp; Blue: <kbd>↑</kbd> / <kbd>↓</kbd> to choose, <kbd>M</kbd> when ready. The match starts when you both are.';
+    updateGarageView();
 }
 
 function showMenu() {
@@ -248,6 +421,8 @@ function showMenu() {
     mode = null;
     keys.clear();
     game.maze = null;
+    garage.open = false;
+    garage.ready = [false, false];
     $('game').hidden = true;
     $('pairing-wrap').hidden = true;
     $('mode-pick').hidden = false;
@@ -255,14 +430,17 @@ function showMenu() {
 }
 
 function updateScoreboard() {
-    $('score-0').textContent = game.scores[0];
-    $('score-1').textContent = game.scores[1];
+    for (const i of [0, 1]) {
+        $(`score-${i}`).textContent = game.scores[i];
+        // The tank each player is driving, once a match is on.
+        $(`type-${i}`).textContent = garage.open || !game.maze ? '' : `· ${TANK_TYPES[game.tankTypes[i]]?.name ?? ''}`;
+    }
 }
 
 $('mode-local').addEventListener('click', () => {
     mode = 'local';
     sound.unlock();
-    startNewMatch();
+    openGarage();
     showGame();
 });
 $('mode-net').addEventListener('click', () => {
@@ -275,7 +453,8 @@ $('mode-net').addEventListener('click', () => {
 $('pairing-back').addEventListener('click', showMenu);
 $('menu-btn').addEventListener('click', showMenu);
 // Buttons give up focus after a click, so Space (fire) can't press them again.
-$('new-match-btn').addEventListener('click', (event) => { event.currentTarget.blur(); startNewMatch(); });
+// A new match starts in the garage, with last match's picks ready to confirm.
+$('new-match-btn').addEventListener('click', (event) => { event.currentTarget.blur(); openGarage(); });
 $('leave-btn').addEventListener('click', (event) => {
     event.currentTarget.blur();
     if (link?.isOpen) { link.close(); return; }
@@ -317,6 +496,14 @@ function frame(now) {
     const dt = Math.min(0.1, (now - lastFrame) / 1000);
     lastFrame = now;
     if (!gameActive()) return;
+    if (garage.open) {
+        // Picking tanks: nothing to simulate or draw. The guest keeps up its input heartbeat
+        // so the host doesn't count it as away when the match starts.
+        if (mode === 'guest') sendInput(now);
+        accumulator = 0;
+        lastView = null;
+        return;
+    }
     let view = null;
     if (mode === 'local' || mode === 'host') {
         // The host pauses while the guest is silent (its tab hidden, or the link wobbling).
@@ -329,10 +516,11 @@ function frame(now) {
             accumulator = 0;
         }
         if (mode === 'host') sendSnapshot(now, paused);
-        if (game.maze) view = { tanks: game.tanks, bullets: game.bullets, phase: game.phase, paused };
+        if (game.maze) view = { tanks: game.tanks, bullets: game.bullets, phase: game.phase, paused, types: game.tankTypes };
     } else {
         sendInput(now);
         view = interpolate(guest.snapshots, link?.clockReady ? link.sharedNow() - INTERP_MS : Infinity);
+        if (view) view.types = game.tankTypes;
     }
     renderer.draw(game.maze, game.walls, view, chooseBanner(view, now), dt);
     lastView = view;
@@ -346,5 +534,7 @@ window.ricochetTanks = {
     get link() { return link; },
     get view() { return lastView; },
     get snapshots() { return guest.snapshots; },
+    garage,
     makeMaze,
+    sim,
 };
