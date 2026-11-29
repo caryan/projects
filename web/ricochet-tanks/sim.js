@@ -161,7 +161,7 @@ export function queueFire(game, index) {
 
 // ————— Physics —————
 // Push a circle out of every wall it overlaps (a few passes settle corners).
-function pushOutOfWalls(walls, t) {
+export function pushOutOfWalls(walls, t) {
     for (let pass = 0; pass < 3; pass++) {
         for (const w of walls) {
             const cx = clamp(t.x, w.x, w.x + w.w), cy = clamp(t.y, w.y, w.y + w.h);
@@ -218,7 +218,7 @@ function sweep(walls, px, py, dx, dy) {
 
 // Move a shell for dt seconds, reflecting off each wall it meets along the way, so a fast
 // shell can never tunnel through a wall or a corner.
-function moveBullet(walls, b, dt) {
+export function moveBullet(walls, b, dt) {
     let dx = b.vx * dt, dy = b.vy * dt;
     for (let bounce = 0; bounce < 6; bounce++) {
         const hit = sweep(walls, b.x, b.y, dx, dy);

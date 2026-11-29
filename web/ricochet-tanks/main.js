@@ -3,6 +3,7 @@
 //   net.js     the two-laptop message format and validation
 //   render.js  canvas drawing and effects
 //   garage.js  the tank picker before each match
+//   bot.js     the computer opponent
 // Pairing comes from the shared library: see web/lib/qr-pair.md.
 
 import { mountPairing } from '../lib/qr-pair.js';
@@ -14,6 +15,7 @@ import {
 } from './net.js';
 import { createRenderer } from './render.js';
 import { createGarage } from './garage.js';
+import * as botLib from './bot.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -27,9 +29,10 @@ const SILENT_MS = 1500;          // the other side counts as away after this lon
 const game = createGame();
 const renderer = createRenderer($('arena'));
 
-let mode = null;                 // null | 'local' | 'host' | 'guest'
+let mode = null;                 // null | 'local' | 'bot' | 'host' | 'guest'
 let pairing = null;              // the mountPairing component, while in two-laptop mode
 let link = null;                 // the open PeerLink
+let bot = null;                  // the computer opponent, driving blue, against the computer
 
 // ————— Sound: tiny synthesised effects —————
 const sound = {
@@ -114,7 +117,11 @@ const garage = createGarage({
     renderer,
     getMode: () => mode,
     getLink: () => link,
-    onStart: (picks, target) => { newMatch(game, picks, target); afterNewRound(); },   // the host's 'round' tells the guest
+    onStart: (picks, target, level) => {
+        newMatch(game, picks, target);
+        bot = mode === 'bot' ? botLib.createBot(botLib.BOT_LEVELS[level]) : null;
+        afterNewRound();                 // the host's 'round' tells the guest
+    },
     onViewChange: () => updateScoreboard(),
 });
 const myIndex = () => (mode === 'guest' ? 1 : 0);
@@ -143,7 +150,7 @@ const NET_FIRE_KEYS = new Set(['Space', 'KeyQ', 'KeyM', 'Enter']);
 const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyM', 'Space', 'Enter', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 const keys = new Set();
 
-// In two-laptop mode either key set drives your own tank.
+// In two-laptop mode and against the computer either key set drives your own tank.
 const myMask = () => {
     const any = (a, b) => keys.has(a) || keys.has(b);
     return (any('KeyW', 'ArrowUp') ? 1 : 0) | (any('KeyS', 'ArrowDown') ? 2 : 0)
@@ -152,7 +159,7 @@ const myMask = () => {
 const localInput = (map) => ({ up: keys.has(map.up), down: keys.has(map.down), left: keys.has(map.left), right: keys.has(map.right) });
 const currentInputs = () => (mode === 'local'
     ? LOCAL_KEYS.map(localInput)
-    : [maskToInput(myMask()), maskToInput(host.guestMask)]);
+    : [maskToInput(myMask()), maskToInput(mode === 'host' ? host.guestMask : 0)]);
 
 const gameActive = () => mode && !$('game').hidden;
 window.addEventListener('keydown', (event) => {
@@ -165,7 +172,7 @@ window.addEventListener('keydown', (event) => {
     if (mode === 'local') {
         LOCAL_KEYS.forEach((map, i) => { if (event.code === map.fire) queueFire(game, i); });
     } else if (NET_FIRE_KEYS.has(event.code)) {
-        if (mode === 'host') queueFire(game, 0);
+        if (mode === 'host' || mode === 'bot') queueFire(game, 0);
         else guest.fireCount++;
     }
 });
@@ -298,17 +305,20 @@ function showGame() {
     $('conn-status').hidden = !network;
     $('leave-btn').hidden = !network;
     $('new-match-btn').hidden = mode === 'guest';
-    const you = mode === 'host' ? 0 : 1;
+    const you = myIndex();
     for (const i of [0, 1]) {
         const colour = i === 0 ? 'Copper' : 'Blue';
-        $(`name-${i}`).textContent = network ? `${colour} (${i === you ? 'you' : 'them'})` : colour;
+        $(`name-${i}`).textContent = network ? `${colour} (${i === you ? 'you' : 'them'})`
+            : mode === 'bot' ? (i === 0 ? 'Copper (you)' : 'Computer') : colour;
     }
-    $('controls-hint').innerHTML = network
-        ? `You drive the <strong>${you === 0 ? 'copper' : 'blue'}</strong> tank: <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or arrow keys to drive, <kbd>Space</kbd> to fire.`
-        : 'Copper: <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> drive, <kbd>Q</kbd> fire. &nbsp; Blue: arrow keys drive, <kbd>M</kbd> fire.';
-    $('garage-hint').innerHTML = network
-        ? 'Pick your tank with <kbd>W</kbd> / <kbd>S</kbd> or <kbd>↑</kbd> / <kbd>↓</kbd> (or click one), then press <kbd>Space</kbd> when you\'re ready. The match starts when you both are.'
-        : 'Copper: <kbd>W</kbd> / <kbd>S</kbd> to choose, <kbd>Q</kbd> when ready. &nbsp; Blue: <kbd>↑</kbd> / <kbd>↓</kbd> to choose, <kbd>M</kbd> when ready. The match starts when you both are.';
+    const singleKeys = '<kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or arrow keys to drive, <kbd>Space</kbd> to fire.';
+    $('controls-hint').innerHTML = mode === 'local'
+        ? 'Copper: <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> drive, <kbd>Q</kbd> fire. &nbsp; Blue: arrow keys drive, <kbd>M</kbd> fire.'
+        : `You drive the <strong>${you === 0 ? 'copper' : 'blue'}</strong> tank: ${singleKeys}`;
+    $('garage-hint').innerHTML = {
+        local: 'Copper: <kbd>W</kbd> / <kbd>S</kbd> to choose, <kbd>Q</kbd> when ready. &nbsp; Blue: <kbd>↑</kbd> / <kbd>↓</kbd> to choose, <kbd>M</kbd> when ready. The match starts when you both are.',
+        bot: 'Pick your tank with <kbd>W</kbd> / <kbd>S</kbd> or <kbd>↑</kbd> / <kbd>↓</kbd> (or click one), and click the computer\'s tank and how good it is. Press <kbd>Space</kbd> to start.',
+    }[mode] ?? 'Pick your tank with <kbd>W</kbd> / <kbd>S</kbd> or <kbd>↑</kbd> / <kbd>↓</kbd> (or click one), then press <kbd>Space</kbd> when you\'re ready. The match starts when you both are.';
     garage.updateView();
 }
 
@@ -318,6 +328,7 @@ function showMenu() {
     pairing?.destroy();
     pairing = null;
     mode = null;
+    bot = null;
     keys.clear();
     game.maze = null;
     garage.state.open = false;
@@ -335,11 +346,21 @@ function updateScoreboard() {
         // The tank each player is driving, once a match is on.
         $(`type-${i}`).textContent = garage.state.open || !game.maze ? '' : `· ${TANK_TYPES[game.tankTypes[i]]?.name ?? ''}`;
     }
+    if (mode === 'bot') {
+        const level = bot && !garage.state.open ? ` (${bot.level.name})` : '';
+        $('name-1').textContent = `Computer${level}`;
+    }
     $('target').textContent = garage.state.open || !game.maze ? '' : game.target ? `first to ${game.target}` : 'endless match';
 }
 
 $('mode-local').addEventListener('click', () => {
     mode = 'local';
+    sound.unlock();
+    garage.open();
+    showGame();
+});
+$('mode-bot').addEventListener('click', () => {
+    mode = 'bot';
     sound.unlock();
     garage.open();
     showGame();
@@ -376,7 +397,8 @@ function resultText() {
     if (r === null) return mode === 'local' ? 'Copper: WASD + Q   ·   Blue: arrows + M' : 'Drive with WASD or arrows, fire with Space';
     if (r === -1) return 'Last round: a draw';
     if (mode === 'local') return `${r === 0 ? 'Copper' : 'Blue'} took the last round`;
-    return r === (mode === 'host' ? 0 : 1) ? 'You took the last round' : 'They took the last round';
+    if (r === myIndex()) return 'You took the last round';
+    return mode === 'bot' ? 'The computer took the last round' : 'They took the last round';
 }
 
 function chooseBanner(view, now) {
@@ -393,7 +415,8 @@ function chooseBanner(view, now) {
         const names = ['Copper', 'Blue'];
         const title = winner < 0 ? 'Match over'
             : mode === 'local' ? `${names[winner]} wins the match!`
-            : winner === myIndex() ? 'You win the match!' : 'They win the match';
+            : winner === myIndex() ? 'You win the match!'
+            : mode === 'bot' ? 'The computer wins the match' : 'They win the match';
         const fireKey = mode === 'local' ? 'Q or M' : 'Space';
         return { title, subtitle: `${game.scores[0]} – ${game.scores[1]}  ·  ${fireKey} for a rematch` };
     }
@@ -415,13 +438,22 @@ function frame(now) {
         return;
     }
     let view = null;
-    if (mode === 'local' || mode === 'host') {
+    if (mode === 'local' || mode === 'host' || mode === 'bot') {
         // The host pauses while the guest is silent (its tab hidden, or the link wobbling).
         const paused = mode === 'host' && (!link?.isOpen || link.state !== 'connected' || now - host.lastInputAt > SILENT_MS);
         if (!paused && game.maze) {
             accumulator += dt;
             const inputs = currentInputs();
-            while (accumulator >= STEP) { step(game, STEP, inputs, simEvents); accumulator -= STEP; }
+            while (accumulator >= STEP) {
+                if (bot) {
+                    // The computer decides every step, like a player with very fast fingers.
+                    const decision = bot.update(game, 1, STEP);
+                    inputs[1] = decision.keys;
+                    if (decision.fire) queueFire(game, 1);
+                }
+                step(game, STEP, inputs, simEvents);
+                accumulator -= STEP;
+            }
         } else {
             accumulator = 0;
         }
@@ -445,6 +477,8 @@ window.ricochetTanks = {
     get view() { return lastView; },
     get snapshots() { return guest.snapshots; },
     garage: garage.state,
+    get bot() { return bot; },
     makeMaze,
     sim,
+    botLib,
 };

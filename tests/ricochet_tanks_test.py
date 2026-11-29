@@ -7,8 +7,9 @@
     uv run tests/ricochet_tanks_test.py
 
 Reuses the Chrome driver from tests/qr_pair_test.py. Covers the maze and physics in one window,
-each tank type's speed and shell limit, one-keyboard play (picking tanks, driving, firing,
-scoring), and two-laptop play in two windows paired by pasted codes: picking tanks on each
+each tank type's speed, shell limit and hull hit box, one-keyboard play (picking tanks, driving,
+firing, scoring, winning a match and a rematch), the computer opponent (aiming, bank shots,
+finishing off a tank, and a match against it), and two-laptop play in two windows paired by pasted codes: picking tanks on each
 laptop, maze sync, guest driving and firing, a hit and the score reaching both sides,
 disconnect, and Pair again resuming the match. Reads game state through the page's window.ricochetTanks hooks.
 """
@@ -114,6 +115,100 @@ HITS_JS = r"""
     };
 })()
 """
+
+
+# Runs in the page: the computer opponent in a walled box, 7 by 5 cells, optionally with one
+# wall down the middle (cells 3 and 4 apart, rows 1 to 3) so there's no straight shot across.
+BOT_JS = r"""
+(() => {
+    const S = window.ricochetTanks.sim, B = window.ricochetTanks.botLib, cols = 7, rows = 5;
+    const arena = (middleWall) => {
+        const g = S.createGame();
+        S.newMatch(g, [0, 0], 0);
+        g.maze = {
+            cols, rows,
+            h: Array.from({ length: rows + 1 }, (_, r) => Array(cols).fill(r === 0 || r === rows ? 1 : 0)),
+            v: Array.from({ length: rows }, (_, r) => Array.from({ length: cols + 1 }, (_, c) => (c === 0 || c === cols || (middleWall && c === 4 && r >= 1 && r <= 3) ? 1 : 0))),
+        };
+        g.walls = S.buildWalls(g.maze);
+        g.phase = S.PHASE.PLAY;
+        return g;
+    };
+    const out = {};
+    let g = arena(false);
+    g.tanks = [{ x: 90, y: 150, a: 0, alive: true }, { x: 330, y: 150, a: 0, alive: true }];
+    out.straightShotHits = B.traceShot(g, 0, 0, 3)?.hit === 'foe';
+    out.shotAtNearWallComesBack = B.traceShot(g, 0, Math.PI, 3)?.hit === 'self';
+
+    g = arena(true);
+    g.tanks = [{ x: 150, y: 150, a: 0, alive: true }, { x: 330, y: 150, a: 0, alive: true }];
+    out.wallBlocksStraightShot = B.traceShot(g, 0, 0, 3)?.hit !== 'foe';
+    let banks = 0;
+    for (let n = 0; n < 72; n++) if (B.traceShot(g, 0, n / 72 * Math.PI * 2, 3.2)?.hit === 'foe') banks++;
+    out.findsBankShots = banks > 0;
+
+    // Hard, against a tank that sits still behind the wall: it should get it within 8 s.
+    const idle = { up: false, down: false, left: false, right: false };
+    let won = 0;
+    for (let n = 0; n < 5; n++) {
+        g = arena(true);
+        g.tanks = [{ x: 330, y: 150, a: Math.PI, alive: true }, { x: 90, y: 90 + n * 30, a: 0, alive: true }];
+        const bot = B.createBot(B.BOT_LEVELS[2]);
+        for (let t = 0; t < 8 && g.phase === S.PHASE.PLAY; t += S.STEP) {
+            const d = bot.update(g, 1, S.STEP);
+            if (d.fire) S.queueFire(g, 1);
+            S.step(g, S.STEP, [idle, d.keys]);
+        }
+        if (!g.tanks[0].alive && g.tanks[1].alive) won++;
+    }
+    out.hardBotFinishesASittingTank = won >= 4;
+    out.won = won;
+
+    // After a won match it never presses fire, which would start a rematch.
+    g.phase = S.PHASE.OVER;
+    g.tanks.forEach(t => { t.alive = true; });
+    const bot = B.createBot(B.BOT_LEVELS[2]);
+    let fired = false;
+    for (let n = 0; n < 200; n++) fired = fired || bot.update(g, 1, S.STEP).fire;
+    out.neverFiresAfterTheMatch = !fired;
+    return out;
+})()
+"""
+
+
+def run_bot_test(browser, base):
+    results = []
+    check = lambda name, ok, detail="": results.append((name, bool(ok), str(detail)))
+    tab = browser.window("bot", f"{base}/web/ricochet-tanks.html")
+    g = "ricochetTanks.game"
+    try:
+        tab.wait("document.readyState === 'complete' && window.ricochetTanks", 20)
+        r = tab.js(BOT_JS)
+        won = r.pop("won")
+        for name, ok in r.items():
+            check(f"computer: {name}", ok, f"{won} of 5" if name == "hardBotFinishesASittingTank" else "")
+
+        tab.js("document.getElementById('mode-bot').click()")
+        tab.wait("ricochetTanks.garage.open", 5)
+        check("the picker shows the computer, already ready", tab.js("document.querySelector('#garage-1 h2').textContent") == "Computer"
+              and tab.js("ricochetTanks.garage.ready") == [False, True])
+        check("the difficulty row shows", not tab.js("document.getElementById('garage-level').hidden"))
+        tab.js("document.querySelector('#garage-1 [data-tank=\"2\"]').click(); document.querySelector('[data-level=\"2\"]').click()")
+        check("you pick the computer's tank and level", tab.js("ricochetTanks.garage.picks[1]") == 2 and tab.js("ricochetTanks.garage.level") == 2)
+        tap(tab, "Space")
+        tab.wait(f"!ricochetTanks.garage.open && {g}.maze && {g}.phase === 1", 5)
+        check("Space starts the match against it", tab.js("ricochetTanks.bot && ricochetTanks.bot.level.name") == "Hard"
+              and tab.js(f"{g}.tankTypes") == [0, 2])
+        check("the bar names it", tab.js("document.getElementById('name-1').textContent") == "Computer (Hard)")
+        before = tab.js(f"[{g}.tanks[1].x, {g}.tanks[1].y, {g}.tanks[1].a]")
+        tab.wait(f"{g}.bullets.some(b => b.owner === 1) || !{g}.tanks[0].alive || {g}.round > 1", 15)
+        after = tab.js(f"[{g}.tanks[1].x, {g}.tanks[1].y, {g}.tanks[1].a]")
+        check("the computer moves and fires", before != after or tab.js(f"{g}.round") > 1)
+    except Exception as e:
+        check("computer run crashed", False, e)
+    report("against the computer: web/ricochet-tanks.html", results, tab.errors)
+    tab.call("Page.navigate", url="about:blank")
+    return all(ok for _, ok, _ in results)
 
 
 def run_local_test(browser, base):
@@ -339,6 +434,7 @@ def main():
     httpd, base = serve(str(REPO))
     try:
         ok = run_local_test(browser, base)
+        ok = run_bot_test(browser, base) and ok
         ok = run_network_test(browser, base) and ok
     finally:
         httpd.shutdown()

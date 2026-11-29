@@ -3,9 +3,11 @@
 // One keyboard: both players pick on this laptop. Host: owns the garage, and picks[1] and
 // ready[1] come from the guest's 'pick' messages. Guest: picks[1] and ready[1] are its own,
 // and the host's side (and whether the garage is open at all) come from 'garage' messages.
-// The points to win a match are set on this laptop, or by the host.
+// The points to win a match are set on this laptop, or by the host. Against the computer the
+// player picks both tanks and how good the computer is, and the computer is always ready.
 
 import { TANK_TYPES, MAX_SHELLS, MATCH_TARGETS, DEFAULT_TARGET, isTankType, isTarget } from './sim.js';
+import { BOT_LEVELS, DEFAULT_LEVEL, isLevel } from './bot.js';
 import { garageMessage, parseGarage, pickMessage, parsePick } from './net.js';
 
 const $ = (id) => document.getElementById(id);
@@ -17,14 +19,16 @@ const el = (tag, className, text) => {
 };
 
 /**
- * getMode(): null | 'local' | 'host' | 'guest'     getLink(): the open PeerLink or null
- * onStart(picks, target): both players are ready (never called on the guest, which waits for 'round')
+ * getMode(): null | 'local' | 'bot' | 'host' | 'guest'     getLink(): the open PeerLink or null
+ * onStart(picks, target, level): both players are ready (never called on the guest, which waits for 'round')
  * onViewChange(): the garage opened or closed, so the page can update what's around it
  */
 export function createGarage({ renderer, getMode, getLink, onStart, onViewChange }) {
-    const state = { open: false, picks: [0, 0], ready: [false, false], target: DEFAULT_TARGET };
+    const state = { open: false, picks: [0, 0], ready: [false, false], target: DEFAULT_TARGET, level: DEFAULT_LEVEL };
     const myIndex = () => (getMode() === 'guest' ? 1 : 0);
-    const canPick = (i) => getMode() === 'local' || i === myIndex();
+    const canPick = (i) => getMode() === 'local' || getMode() === 'bot' || i === myIndex();
+    const isComputer = (i) => getMode() === 'bot' && i === 1;
+    const freshReady = () => [false, getMode() === 'bot'];
     const isNetwork = () => getMode() === 'host' || getMode() === 'guest';
     const send = (msg) => { const link = getLink(); if (link?.isOpen) link.send(msg); };
 
@@ -34,7 +38,7 @@ export function createGarage({ renderer, getMode, getLink, onStart, onViewChange
         if (getMode() === 'host') send(garageMessage(state.picks, state.ready, state.target));
         if (getMode() !== 'guest' && state.ready.every(Boolean)) {
             close();
-            onStart(state.picks.slice(), state.target);
+            onStart(state.picks.slice(), state.target, state.level);
         } else {
             render();
         }
@@ -42,21 +46,21 @@ export function createGarage({ renderer, getMode, getLink, onStart, onViewChange
 
     function open() {
         state.open = true;
-        state.ready = [false, false];
+        state.ready = freshReady();
         if (getMode() === 'host') send(garageMessage(state.picks, state.ready, state.target));
         updateView();
     }
 
     function close() {
         state.open = false;
-        state.ready = [false, false];
+        state.ready = freshReady();
         updateView();
     }
 
     function choose(i, k) {
         if (!state.open || !canPick(i) || !isTankType(k)) return;
         state.picks[i] = k;
-        state.ready[i] = false;           // changing your mind takes back "ready"
+        state.ready[i] = isComputer(i);   // changing your mind takes back "ready"
         changed();
     }
     const cycle = (i, delta) => choose(i, (state.picks[i] + delta + TANK_TYPES.length) % TANK_TYPES.length);
@@ -65,12 +69,18 @@ export function createGarage({ renderer, getMode, getLink, onStart, onViewChange
     function setTarget(target) {
         if (!state.open || getMode() === 'guest' || !isTarget(target) || target === state.target) return;
         state.target = target;
-        state.ready = [false, false];
+        state.ready = freshReady();
         changed();
     }
 
+    function setLevel(level) {
+        if (!state.open || getMode() !== 'bot' || !isLevel(level)) return;
+        state.level = level;
+        render();
+    }
+
     function toggleReady(i) {
-        if (!state.open || !canPick(i)) return;
+        if (!state.open || !canPick(i) || isComputer(i)) return;
         state.ready[i] = !state.ready[i];
         changed();
     }
@@ -131,6 +141,18 @@ export function createGarage({ renderer, getMode, getLink, onStart, onViewChange
         return button;
     });
 
+    // "Computer: Easy Normal Hard", only against the computer.
+    const levelRow = $('garage-level');
+    levelRow.append(el('span', 'label', 'Computer'));
+    const levelButtons = BOT_LEVELS.map((level, k) => {
+        const button = el('button', 'target-option', level.name);
+        button.type = 'button';
+        button.dataset.level = k;
+        button.addEventListener('click', (event) => { event.currentTarget.blur(); setLevel(k); });
+        levelRow.append(button);
+        return button;
+    });
+
     const drawPreviews = () => columns.forEach(({ previews }, i) => previews.forEach((c, k) => renderer.drawPreview(c, k, i)));
     drawPreviews();
     renderer.onPaletteChange(drawPreviews);
@@ -138,10 +160,12 @@ export function createGarage({ renderer, getMode, getLink, onStart, onViewChange
     function render() {
         const network = isNetwork();
         const readyKeys = getMode() === 'local' ? ['Q', 'M'] : ['Space', 'Space'];
+        const bot = getMode() === 'bot';
         columns.forEach((view, i) => {
             const colour = i === 0 ? 'Copper' : 'Blue';
             const mine = canPick(i);
-            view.title.textContent = network ? `${colour} (${mine ? 'you' : 'them'})` : colour;
+            view.title.textContent = network ? `${colour} (${mine ? 'you' : 'them'})`
+                : bot ? (i === 0 ? 'Copper (you)' : 'Computer') : colour;
             const away = network && !mine && !getLink()?.isOpen;
             view.status.textContent = away ? 'Not connected' : state.ready[i] ? 'Ready' : 'Choosing…';
             view.col.classList.toggle('ready', state.ready[i]);
@@ -149,13 +173,15 @@ export function createGarage({ renderer, getMode, getLink, onStart, onViewChange
                 button.setAttribute('aria-pressed', String(state.picks[i] === k));
                 button.disabled = !mine;
             });
-            view.readyButton.hidden = !mine;
+            view.readyButton.hidden = !mine || isComputer(i);
             view.readyButton.textContent = state.ready[i] ? `Ready ✓ (${readyKeys[i]} to undo)` : `Ready (${readyKeys[i]})`;
         });
         targetButtons.forEach((button) => {
             button.setAttribute('aria-pressed', String(Number(button.dataset.target) === state.target));
             button.disabled = getMode() === 'guest';
         });
+        levelRow.hidden = !bot;
+        levelButtons.forEach((button, k) => button.setAttribute('aria-pressed', String(state.level === k)));
     }
 
     // Show the garage or the arena, whichever this moment needs.
@@ -168,7 +194,7 @@ export function createGarage({ renderer, getMode, getLink, onStart, onViewChange
     }
 
     return {
-        state, open, close, choose, cycle, toggleReady, setTarget, render, updateView,
+        state, open, close, choose, cycle, toggleReady, setTarget, setLevel, render, updateView,
 
         // Host: the guest's pick. Mid-match it just waits for the next garage.
         onPick(msg) {
