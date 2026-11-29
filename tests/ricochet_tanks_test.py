@@ -89,6 +89,33 @@ TANK_TYPES_JS = r"""
 """
 
 
+# Runs in the page: shells hit the tank's drawn hull, turned to its heading, not a circle.
+HITS_JS = r"""
+(() => {
+    const S = window.ricochetTanks.sim, [standard, scout, heavy] = S.TANK_TYPES;
+    const at = (a) => ({ x: 300, y: 150, a, alive: true });
+    // A shell flying past a Scout's side, 12 units from its centre line, in a real step.
+    const g = S.createGame();
+    S.newMatch(g, [1, 0]);
+    g.walls = [];
+    g.phase = S.PHASE.PLAY;
+    g.tanks = [{ x: 210, y: 150, a: 0, alive: true }, { x: -999, y: -999, a: 0, alive: true }];
+    g.bullets = [{ id: 1, owner: 1, x: 120, y: 162, vx: 165, vy: 0, age: 0, armed: true }];
+    const idle = { up: false, down: false, left: false, right: false };
+    for (let n = 0; n < 120; n++) S.step(g, S.STEP, [idle, idle]);
+    return {
+        scoutSideMiss: !S.shellHitsTank(at(0), scout, 300, 150 + 8 + S.BULLET_R + 0.5),
+        scoutSideHit: S.shellHitsTank(at(0), scout, 300, 150 + 10),
+        turnedScoutHit: S.shellHitsTank(at(Math.PI / 2), scout, 310, 150),
+        turnedScoutMiss: !S.shellHitsTank(at(Math.PI / 2), scout, 311.5, 150),
+        heavyCornerHit: S.shellHitsTank(at(0), heavy, 300 + 13.5 + 1.5, 150 + 11.5 + 1.5),
+        standardNoseHit: S.shellHitsTank(at(0), standard, 300 + 13 + 2, 150),
+        flyPastSurvives: g.tanks[0].alive,
+    };
+})()
+"""
+
+
 def run_local_test(browser, base):
     results = []
     check = lambda name, ok, detail="": results.append((name, bool(ok), str(detail)))
@@ -99,6 +126,9 @@ def run_local_test(browser, base):
         p = tab.js(PHYSICS_JS)
         check("200 random mazes are all connected", p["connected"])
         check("maze borders are always closed", p["closed"])
+        hits = tab.js(HITS_JS)
+        for name, ok in hits.items():
+            check(f"hull hit box: {name}", ok)
         for t in tab.js(TANK_TYPES_JS):
             check(f"{t['name']} drives at its speed", abs(t["moved"] - t["speed"] * 0.2) < 0.5, f"{t['moved']:.1f} units in 0.2 s")
             check(f"{t['name']} has at most {t['shells']} shells in the air", t["fired"] == t["shells"], f"{t['fired']} of 10 fired")
@@ -246,7 +276,12 @@ def run_network_test(browser, base):
         check("guest's scoreboard updates", B.js("document.getElementById('score-1').textContent") == "1")
         check("next round's maze reaches the guest", A.js(f"JSON.stringify({g}.maze)") == B.js(f"JSON.stringify({g}.maze)"))
 
-        # The guest's tab going silent pauses the host.
+        # A forged fire count can't stall the host or overfill the queue. (Its huge sequence
+        # number also makes the host ignore the guest's real keys until they pair again.)
+        B.js("ricochetTanks.link.sendFast({ t: 'in', n: 1e12, k: 0, f: 9e15 })")
+        time.sleep(0.3)
+        check("a forged fire count is capped", A.js(f"{g}.pendingFire[1] <= 3 && ricochetTanks.mode === 'host'"))
+
         A.js("document.getElementById('leave-btn').click()")
         B.wait("document.getElementById('conn-text').textContent === 'They disconnected'", 5)
         check("Disconnect is announced on the other side", True)

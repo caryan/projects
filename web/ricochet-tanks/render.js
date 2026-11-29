@@ -1,15 +1,16 @@
 // Ricochet Tanks: drawing the arena on a canvas, plus explosion debris. Colours come from the
 // page's CSS tokens, so it follows light and dark mode.
 
-import { CELL, TANK_R, TANK_LEN, TANK_WID, BARREL, BULLET_R } from './sim.js';
+import { CELL, TANK_R, TANK_TYPES, BARREL, BULLET_R } from './sim.js';
 
 // How each tank type looks, by TANK_TYPES index: standard, scout (narrow, thin barrel, chevron),
-// heavy (broad, thick barrel with a muzzle brake, square turret).
+// heavy (broad, thick barrel with a muzzle brake, square turret). The hull size comes from
+// TANK_TYPES, since that is also what shells hit.
 const TANK_LOOKS = [
-    { len: TANK_LEN, wid: TANK_WID, tread: 5, barrel: 4, turret: 6 },
-    { len: TANK_LEN, wid: TANK_WID - 4, tread: 4, barrel: 2.6, turret: 4.6, chevron: true },
-    { len: TANK_LEN + 1, wid: TANK_WID + 3, tread: 6, barrel: 5.5, turret: 6.2, brake: true, squareTurret: true },
-];
+    { tread: 5, barrel: 4, turret: 6 },
+    { tread: 4, barrel: 2.6, turret: 4.6, chevron: true },
+    { tread: 6, barrel: 5.5, turret: 6.2, brake: true, squareTurret: true },
+].map((look, k) => ({ ...look, len: TANK_TYPES[k].len, wid: TANK_TYPES[k].wid }));
 
 export function createRenderer(canvas) {
     const ctx = canvas.getContext('2d');
@@ -25,7 +26,11 @@ export function createRenderer(canvas) {
         };
     };
     readPalette();
-    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', readPalette);
+    const paletteListeners = [];
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+        readPalette();
+        paletteListeners.forEach(callback => callback());
+    });
 
     // Draws a tank of the given type at (t.x, t.y) facing t.a. Every type has the same collision
     // circle; the look just tells them apart at a glance.
@@ -120,9 +125,7 @@ export function createRenderer(canvas) {
             drawTank(c, { x: w / s / 2 - 4, y: h / s / 2, a: 0 }, palette.tanks[index], type);
         },
 
-        onPaletteChange(callback) {
-            matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { readPalette(); callback(); });
-        },
+        onPaletteChange(callback) { paletteListeners.push(callback); },
 
         // maze/walls: the round's maze; view: { tanks, bullets, types } or null; banner: { title, subtitle } or null
         draw(maze, walls, view, banner, dt) {

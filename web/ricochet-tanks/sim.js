@@ -4,8 +4,7 @@
 
 export const CELL = 60;              // world units per maze cell
 export const WALL = 4;               // wall thickness
-export const TANK_R = 13;            // tank collision radius
-export const TANK_LEN = 26, TANK_WID = 20;
+export const TANK_R = 13;            // tank radius for bumping into walls and each other
 export const BARREL = 17;            // tank centre to muzzle
 export const REVERSE = 0.7;          // reversing is slower
 export const BULLET_R = 2.6;
@@ -18,17 +17,19 @@ export const STEP = 1 / 120;         // fixed simulation step, seconds
 export const MAZE_SIZES = [[7, 5], [8, 5], [8, 6], [9, 6], [10, 6], [10, 7]];
 export const PHASE = { READY: 0, PLAY: 1, END: 2 };
 
-// The tanks a player can pick, by index (the index is what goes over the link). All the same
-// size with the same shells; they trade speed for firepower.
+// The tanks a player can pick, by index (the index is what goes over the link). They trade
+// speed for firepower, with the same shells; the hull is what a shell has to touch to hit,
+// so the narrow Scout is a smaller target and the broad Heavy a bigger one.
 //   speed: units per second   turn: radians per second   shells: how many it can have in the air at once
+//   len, wid: the hull, front to back and side to side
 export const TANK_TYPES = [
-    { name: 'Standard', blurb: 'The all-rounder', speed: 100, turn: 3.4, shells: 5 },
-    { name: 'Scout', blurb: 'Fast, but only three shells', speed: 130, turn: 4.0, shells: 3 },
-    { name: 'Heavy', blurb: 'Slow, but seven shells', speed: 75, turn: 2.9, shells: 7 },
+    { name: 'Standard', blurb: 'The all-rounder', speed: 100, turn: 3.4, shells: 5, len: 26, wid: 20 },
+    { name: 'Scout', blurb: 'Fast and narrow, but only three shells', speed: 130, turn: 4.0, shells: 3, len: 26, wid: 16 },
+    { name: 'Heavy', blurb: 'Slow and broad, but seven shells', speed: 75, turn: 2.9, shells: 7, len: 27, wid: 23 },
 ];
 export const MAX_SHELLS = Math.max(...TANK_TYPES.map(t => t.shells));
 export const isTankType = (k) => Number.isInteger(k) && k >= 0 && k < TANK_TYPES.length;
-const typeOf = (game, index) => TANK_TYPES[game.tankTypes[index]] ?? TANK_TYPES[0];
+export const typeOf = (game, index) => TANK_TYPES[game.tankTypes[index]] ?? TANK_TYPES[0];
 
 const rand = (n) => Math.floor(Math.random() * n);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -220,6 +221,16 @@ function moveBullet(walls, b, dt) {
     }
 }
 
+// Does a shell centred at (x, y) touch tank t's hull? The hull is the rectangle the tank is
+// drawn as, turned to its heading, so a shell hits exactly when it looks like it does.
+export function shellHitsTank(t, type, x, y) {
+    const dx = x - t.x, dy = y - t.y;
+    const cos = Math.cos(t.a), sin = Math.sin(t.a);
+    const along = dx * cos + dy * sin, across = dy * cos - dx * sin;   // in the tank's own frame
+    const outX = Math.max(0, Math.abs(along) - type.len / 2), outY = Math.max(0, Math.abs(across) - type.wid / 2);
+    return outX * outX + outY * outY < BULLET_R * BULLET_R;
+}
+
 function fire(game, index, events) {
     const t = game.tanks[index];
     if (!t.alive || game.bullets.filter(b => b.owner === index).length >= typeOf(game, index).shells) return;
@@ -272,12 +283,11 @@ export function step(game, dt, inputs, events = {}) {
     for (const b of game.bullets) {
         moveBullet(game.walls, b, dt);
         b.age += dt;
-        const owner = game.tanks[b.owner];
         // A shell can't hit its own tank until it has cleared it (or bounced around a while).
-        if (!b.armed && (b.age > 0.25 || Math.hypot(b.x - owner.x, b.y - owner.y) > TANK_R + BULLET_R + 1)) b.armed = true;
+        if (!b.armed && (b.age > 0.25 || !shellHitsTank(game.tanks[b.owner], typeOf(game, b.owner), b.x, b.y))) b.armed = true;
         game.tanks.forEach((t, i) => {
             if (!t.alive || b.age > BULLET_LIFE || (i === b.owner && !b.armed)) return;
-            if (Math.hypot(b.x - t.x, b.y - t.y) < TANK_R + BULLET_R) {
+            if (shellHitsTank(t, typeOf(game, i), b.x, b.y)) {
                 t.alive = false;
                 b.age = Infinity;          // used up
                 events.destroyed?.(i, t.x, t.y);
