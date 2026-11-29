@@ -7,17 +7,19 @@
 //      time to turn to it, without the shell coming back to hit the bot first. That finds
 //      bank shots off one or more walls as easily as straight ones.
 //   2. Move: with a shot found, turn to it and hold still. Without one, drive towards the other
-//      tank along the shortest route through the maze cells (breadth-first search).
+//      tank (or a power-up crate, if one is nearer) along the shortest route through the maze
+//      cells (breadth-first search).
 //   3. Dodge (Normal and Hard): play every shell in the air forward a moment; if the planned
-//      move gets the bot hit, try the alternatives (forward, back, turning) and take the one
-//      that keeps it alive longest.
+//      move gets the bot hit, by a shell or an armed mine, try the alternatives (forward, back,
+//      turning) and take the one that keeps it alive longest.
+// Holding mines, it drops them as it drives instead of shooting.
 // Whenever it is nearly lined up it checks its actual heading with one more imaginary shot, and
 // fires if that hits. That check is put off by a little random wobble, so it sometimes fires a
 // near miss, which is most of what makes Easy easy. An aim that never comes good (a window too
 // narrow to turn into) is given up after a moment and left out of the next search.
 
 import {
-    CELL, BARREL, BULLET_SPEED, REVERSE, PHASE, typeOf, shellHitsTank, moveBullet, pushOutOfWalls,
+    CELL, BARREL, BULLET_SPEED, REVERSE, PHASE, POWER, MINE_R, MINE_ARM_S, typeOf, shellHitsTank, moveBullet, pushOutOfWalls,
 } from './sim.js';
 
 export const BOT_LEVELS = [
@@ -101,15 +103,17 @@ function shellPaths(game, index, seconds) {
         });
 }
 
-// How long the bot survives holding `keys`, against the shells' paths (Infinity: unhurt).
-function survival(game, index, keys, paths) {
+// How long the bot survives holding `keys` for `seconds`, against the shells' paths and the
+// mines that are (or will by then be) armed (Infinity: unhurt).
+function survival(game, index, keys, paths, seconds) {
     const type = typeOf(game, index);
     const me = { ...game.tanks[index] };
     const turn = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
     const drive = (keys.up ? 1 : 0) - (keys.down ? REVERSE : 0);
-    const steps = paths.reduce((n, p) => Math.max(n, p.length), 0);
-    for (let n = 0; n < steps; n++) {
+    const mines = (game.mines ?? []).filter(m => m.owner !== index || m.clear);
+    for (let n = 0; n * TRACE_DT <= seconds; n++) {
         if (paths.some(p => p[n] && shellHitsTank(me, type, p[n][0], p[n][1]))) return n * TRACE_DT;
+        if (mines.some(m => m.age + n * TRACE_DT >= MINE_ARM_S && shellHitsTank(me, type, m.x, m.y, MINE_R))) return n * TRACE_DT;
         me.a += turn * type.turn * TRACE_DT;
         me.x += Math.cos(me.a) * drive * type.speed * TRACE_DT;
         me.y += Math.sin(me.a) * drive * type.speed * TRACE_DT;
@@ -139,7 +143,8 @@ export function createBot(level = BOT_LEVELS[DEFAULT_LEVEL], random = Math.rando
         const previous = aim;
         aim = null;
         let best = Infinity;
-        for (let n = 0; n < level.angles; n++) {
+        const holdingMines = game.powers?.[index]?.kind === POWER.mine;   // it can't shoot, so keep moving
+        for (let n = 0; n < (holdingMines ? 0 : level.angles); n++) {
             const angle = wrap((n / level.angles) * Math.PI * 2);
             if (badAim !== null && Math.abs(wrap(angle - badAim)) < 0.1) continue;
             const shot = traceShot(game, index, angle, level.lookAhead);
@@ -148,21 +153,29 @@ export function createBot(level = BOT_LEVELS[DEFAULT_LEVEL], random = Math.rando
             if (cost < best) { best = cost; aim = angle; }
         }
         if (aim !== previous) linedUp = 0;
-        // 2. Move: no shot, so head for the other tank's cell.
+        // 2. Move: no shot, so head for the other tank's cell, or a crate's if one is nearer.
         waypoint = null;
         if (aim === null) {
-            const step = nextCell(game.maze, cellOf(game.maze, me.x, me.y), cellOf(game.maze, foe.x, foe.y));
-            waypoint = step ? [(step[0] + 0.5) * CELL, (step[1] + 0.5) * CELL] : [foe.x, foe.y];
+            const here = cellOf(game.maze, me.x, me.y);
+            const cellsAway = ([c, r]) => Math.abs(c - here[0]) + Math.abs(r - here[1]);
+            let goal = [foe.x, foe.y];
+            let goalCell = cellOf(game.maze, foe.x, foe.y);
+            for (const crate of game.crates ?? []) {
+                const cell = cellOf(game.maze, crate.x, crate.y);
+                if (cellsAway(cell) <= Math.min(3, cellsAway(goalCell))) { goal = [crate.x, crate.y]; goalCell = cell; }
+            }
+            const step = nextCell(game.maze, here, goalCell);
+            waypoint = step ? [(step[0] + 0.5) * CELL, (step[1] + 0.5) * CELL] : goal;
         }
         // 3. Dodge: if the plan gets it hit soon, take the move that lasts longest.
         dodge = null;
-        if (level.dodge > 0 && game.bullets.length) {
+        if (level.dodge > 0 && (game.bullets.length || game.mines?.length)) {
             const paths = shellPaths(game, index, level.dodge);
             const planned = steer(me, type);
-            if (survival(game, index, planned, paths) < Infinity) {
+            if (survival(game, index, planned, paths, level.dodge) < Infinity) {
                 let longest = -1;
                 for (const keys of DODGES) {
-                    const lasts = survival(game, index, keys, paths);
+                    const lasts = survival(game, index, keys, paths, level.dodge);
                     if (lasts > longest) { longest = lasts; dodge = keys; }
                 }
             }
@@ -195,6 +208,11 @@ export function createBot(level = BOT_LEVELS[DEFAULT_LEVEL], random = Math.rando
             // Fire when nearly lined up (or by luck while driving) and the real shot lands. Only
             // while the round is on: after a hit it just keeps out of the way of stray shells.
             let fire = false;
+            if (game.powers?.[index]?.kind === POWER.mine) {
+                // Holding mines: fire drops one, so lay them along the way rather than shooting.
+                if (game.phase === PHASE.PLAY && cooldown === 0 && keys.up) { cooldown = 1; return { keys, fire: true }; }
+                return { keys, fire: false };
+            }
             const lined = aim !== null && Math.abs(wrap(aim - me.a)) < AIMED;
             if (game.phase === PHASE.PLAY && cooldown === 0 && (aim === null || lined)) {
                 const wobble = (random() * 2 - 1) * level.wobble;

@@ -35,6 +35,28 @@ export const MAX_SHELLS = Math.max(...TANK_TYPES.map(t => t.shells));
 export const isTankType = (k) => Number.isInteger(k) && k >= 0 && k < TANK_TYPES.length;
 export const typeOf = (game, index) => TANK_TYPES[game.tankTypes[index]] ?? TANK_TYPES[0];
 
+// Power-ups, by index (the index is what goes over the link). Crates turn up during a round;
+// driving over one gives that tank its power, replacing any it had, until it runs out or the
+// round ends. Timed powers last `seconds`; counted ones have `uses`.
+export const POWERS = [
+    { key: 'laser', name: 'Aim laser', short: 'Laser', seconds: 10 },
+    { key: 'spread', name: 'Spread shot', short: 'Spread', uses: 3 },
+    { key: 'shield', name: 'Shield', short: 'Shield', uses: 1 },
+    { key: 'fast', name: 'Fast shells', short: 'Fast', seconds: 10 },
+    { key: 'mine', name: 'Mines', short: 'Mines', uses: 3 },
+];
+export const POWER = Object.fromEntries(POWERS.map((p, k) => [p.key, k]));
+export const isPower = (k) => Number.isInteger(k) && k >= 0 && k < POWERS.length;
+export const CRATE_R = 8;                  // crate pickup radius
+export const CRATE_FIRST_S = 3;            // first crate this long into a round
+export const CRATE_EVERY_S = 6;            // then another this often
+export const MAX_CRATES = 2;               // on the floor at once
+export const SPREAD_ANGLE = 0.2;           // radians between the spread shot's shells
+export const FAST_SHELLS = 1.6;            // fast shells' speed, times the normal
+export const MINE_R = 6;                   // a mine goes off when a hull comes this close
+export const MINE_ARM_S = 1.0;             // a dropped mine is harmless this long
+export const MAX_MINES = 30;
+
 const rand = (n) => Math.floor(Math.random() * n);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
@@ -53,6 +75,11 @@ export function createGame() {
         lastResult: null,            // null (no round yet), -1 draw, or the winning tank index
         phase: PHASE.READY,
         phaseTime: 0,
+        powerUps: true,              // whether crates turn up, fixed for a match
+        crates: [],                  // { id, kind, x, y }
+        mines: [],                   // { id, owner, x, y, age, clear }; clear once its owner has driven off it
+        powers: [null, null],        // per tank: null or { kind, left } (seconds or uses)
+        nextCrateIn: CRATE_FIRST_S,
     };
 }
 
@@ -136,16 +163,21 @@ export function newRound(game) {
     game.tanks = spawnTanks(game.maze);
     game.bullets = [];
     game.pendingFire = [0, 0];
+    game.crates = [];
+    game.mines = [];
+    game.powers = [null, null];
+    game.nextCrateIn = CRATE_FIRST_S;
     game.round++;
     game.phase = PHASE.READY;
     game.phaseTime = 0;
 }
 
-// tankTypes: each player's pick from TANK_TYPES; target: points to win. Both default to the
-// last match's, which is what a rematch uses.
-export function newMatch(game, tankTypes = game.tankTypes, target = game.target) {
+// tankTypes: each player's pick from TANK_TYPES; target: points to win; powerUps: whether
+// crates turn up. All default to the last match's, which is what a rematch uses.
+export function newMatch(game, tankTypes = game.tankTypes, target = game.target, powerUps = game.powerUps) {
     game.tankTypes = tankTypes.map(k => (isTankType(k) ? k : 0));
     game.target = isTarget(target) ? target : DEFAULT_TARGET;
+    game.powerUps = !!powerUps;
     game.scores = [0, 0];
     game.lastResult = null;
     game.round = 0;
@@ -232,32 +264,126 @@ export function moveBullet(walls, b, dt) {
 }
 
 // Does a shell centred at (x, y) touch tank t's hull? The hull is the rectangle the tank is
-// drawn as, turned to its heading, so a shell hits exactly when it looks like it does.
-export function shellHitsTank(t, type, x, y) {
+// drawn as, turned to its heading, so a shell hits exactly when it looks like it does. Mines
+// use it too, with their own radius r.
+export function shellHitsTank(t, type, x, y, r = BULLET_R) {
     const dx = x - t.x, dy = y - t.y;
     const cos = Math.cos(t.a), sin = Math.sin(t.a);
     const along = dx * cos + dy * sin, across = dy * cos - dx * sin;   // in the tank's own frame
     const outX = Math.max(0, Math.abs(along) - type.len / 2), outY = Math.max(0, Math.abs(across) - type.wid / 2);
-    return outX * outX + outY * outY < BULLET_R * BULLET_R;
+    return outX * outX + outY * outY < r * r;
+}
+
+// Spend one use of a counted power.
+function usePower(game, index) {
+    const power = game.powers[index];
+    if (power && --power.left <= 0) game.powers[index] = null;
 }
 
 function fire(game, index, events) {
     const t = game.tanks[index];
-    if (!t.alive || game.bullets.filter(b => b.owner === index).length >= typeOf(game, index).shells) return;
-    const b = {
-        id: game.nextBulletId++, owner: index, x: t.x, y: t.y,
-        vx: Math.cos(t.a) * BULLET_SPEED, vy: Math.sin(t.a) * BULLET_SPEED, age: 0, armed: false,
-    };
-    // Trace from the tank's centre to the muzzle, so a barrel through a wall bounces instead.
-    moveBullet(game.walls, b, BARREL / BULLET_SPEED);
-    game.bullets.push(b);
+    if (!t.alive) return;
+    const power = game.powers[index];
+    if (power?.kind === POWER.mine) {
+        // Mines aren't shells, so the shell limit doesn't apply.
+        if (game.mines.length >= MAX_MINES) return;
+        game.mines.push({ id: game.nextBulletId++, owner: index, x: t.x, y: t.y, age: 0, clear: false });
+        usePower(game, index);
+        events.mineDropped?.(index);
+        return;
+    }
+    // The spread shot needs one free slot; all three shells then count against the limit.
+    if (game.bullets.filter(b => b.owner === index).length >= typeOf(game, index).shells) return;
+    const speed = BULLET_SPEED * (power?.kind === POWER.fast ? FAST_SHELLS : 1);
+    const angles = power?.kind === POWER.spread ? [t.a - SPREAD_ANGLE, t.a, t.a + SPREAD_ANGLE] : [t.a];
+    for (const a of angles) {
+        const b = {
+            id: game.nextBulletId++, owner: index, x: t.x, y: t.y,
+            vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, age: 0, armed: false,
+        };
+        // Trace from the tank's centre to the muzzle, so a barrel through a wall bounces instead.
+        moveBullet(game.walls, b, BARREL / speed);
+        game.bullets.push(b);
+    }
+    if (power?.kind === POWER.spread) usePower(game, index);
     events.fired?.(index);
+}
+
+// A crate in a random cell at least two cells from both tanks, and not on another crate.
+function spawnCrate(game) {
+    const { cols, rows } = game.maze;
+    const cellOf = (x, y) => [Math.floor(x / CELL), Math.floor(y / CELL)];
+    const tankCells = game.tanks.map(t => cellOf(t.x, t.y));
+    const free = [];
+    for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+            if (tankCells.some(([tc, tr]) => Math.abs(tc - c) + Math.abs(tr - r) < 2)) continue;
+            if (game.crates.some(k => cellOf(k.x, k.y)[0] === c && cellOf(k.x, k.y)[1] === r)) continue;
+            free.push([c, r]);
+        }
+    }
+    if (!free.length) return;
+    const [c, r] = free[rand(free.length)];
+    game.crates.push({ id: game.nextBulletId++, kind: rand(POWERS.length), x: (c + 0.5) * CELL, y: (r + 0.5) * CELL });
+}
+
+// A tank hit by a shell or a mine: a shield takes it instead, else the tank is destroyed.
+function hitTank(game, i, events) {
+    const t = game.tanks[i];
+    if (game.powers[i]?.kind === POWER.shield) {
+        game.powers[i] = null;
+        events.shielded?.(i, t.x, t.y);
+        return;
+    }
+    t.alive = false;
+    events.destroyed?.(i, t.x, t.y);
+}
+
+// Crates, timed powers and mines, for one step.
+function stepPowers(game, dt, events) {
+    if (game.phase === PHASE.PLAY && game.powerUps) {
+        game.nextCrateIn -= dt;
+        if (game.nextCrateIn <= 0) {
+            if (game.crates.length < MAX_CRATES) spawnCrate(game);
+            game.nextCrateIn = CRATE_EVERY_S;
+        }
+    }
+    game.powers.forEach((power, i) => {
+        if (power && POWERS[power.kind].seconds && (power.left -= dt) <= 0) game.powers[i] = null;
+    });
+    game.tanks.forEach((t, i) => {
+        if (!t.alive) return;
+        const crate = game.crates.find(k => Math.hypot(k.x - t.x, k.y - t.y) < TANK_R + CRATE_R);
+        if (!crate) return;
+        game.crates = game.crates.filter(k => k !== crate);
+        const { seconds, uses } = POWERS[crate.kind];
+        game.powers[i] = { kind: crate.kind, left: seconds ?? uses };
+        events.pickedUp?.(i, crate.kind);
+    });
+    for (const mine of game.mines) {
+        mine.age += dt;
+        const owner = game.tanks[mine.owner];
+        if (!mine.clear && !shellHitsTank(owner, typeOf(game, mine.owner), mine.x, mine.y, MINE_R)) mine.clear = true;
+        if (mine.age < MINE_ARM_S) continue;
+        // Its owner is safe until it has driven off it, like a shell leaving the barrel.
+        const victim = game.tanks.findIndex((t, i) => t.alive && (i !== mine.owner || mine.clear)
+            && shellHitsTank(t, typeOf(game, i), mine.x, mine.y, MINE_R));
+        // A shell that runs into an armed mine sets it off (and is used up).
+        const shell = game.bullets.find(b => b.age <= BULLET_LIFE && Math.hypot(b.x - mine.x, b.y - mine.y) < MINE_R + BULLET_R);
+        if (victim < 0 && !shell) continue;
+        mine.age = -Infinity;            // gone
+        if (shell) shell.age = Infinity;
+        events.mineBlast?.(mine.x, mine.y);
+        if (victim >= 0) hitTank(game, victim, events);
+    }
+    game.mines = game.mines.filter(m => m.age !== -Infinity);
 }
 
 /**
  * One fixed step of the rules.
  *   inputs: [{ up, down, left, right }, …] per tank
- *   events: optional callbacks fired(index), destroyed(index, x, y), roundStarted(), matchOver(winner)
+ *   events: optional callbacks fired(index), destroyed(index, x, y), roundStarted(), matchOver(winner),
+ *           pickedUp(index, kind), shielded(index, x, y), mineDropped(index), mineBlast(x, y)
  */
 export function step(game, dt, inputs, events = {}) {
     game.phaseTime += dt;
@@ -283,6 +409,7 @@ export function step(game, dt, inputs, events = {}) {
         pushOutOfWalls(game.walls, t);
         if (game.pendingFire[i] > 0) { game.pendingFire[i]--; fire(game, i, events); }
     });
+    if (canDrive) stepPowers(game, dt, events);
     // Tanks shove each other apart.
     const [p, q] = game.tanks;
     if (p.alive && q.alive) {
@@ -304,9 +431,8 @@ export function step(game, dt, inputs, events = {}) {
         game.tanks.forEach((t, i) => {
             if (!t.alive || b.age > BULLET_LIFE || (i === b.owner && !b.armed)) return;
             if (shellHitsTank(t, typeOf(game, i), b.x, b.y)) {
-                t.alive = false;
                 b.age = Infinity;          // used up
-                events.destroyed?.(i, t.x, t.y);
+                hitTank(game, i, events);
             }
         });
     }

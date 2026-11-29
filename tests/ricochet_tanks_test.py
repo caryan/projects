@@ -8,7 +8,7 @@
 
 Reuses the Chrome driver from tests/qr_pair_test.py. Covers the maze and physics in one window,
 each tank type's speed, shell limit and hull hit box, one-keyboard play (picking tanks, driving,
-firing, scoring, winning a match and a rematch), the computer opponent (aiming, bank shots,
+firing, scoring, winning a match and a rematch), each power-up, the computer opponent (aiming, bank shots,
 finishing off a tank, and a match against it), and two-laptop play in two windows paired by pasted codes: picking tanks on each
 laptop, maze sync, guest driving and firing, a hit and the score reaching both sides,
 disconnect, and Pair again resuming the match. Reads game state through the page's window.ricochetTanks hooks.
@@ -124,7 +124,7 @@ BOT_JS = r"""
     const S = window.ricochetTanks.sim, B = window.ricochetTanks.botLib, cols = 7, rows = 5;
     const arena = (middleWall) => {
         const g = S.createGame();
-        S.newMatch(g, [0, 0], 0);
+        S.newMatch(g, [0, 0], 0, false);
         g.maze = {
             cols, rows,
             h: Array.from({ length: rows + 1 }, (_, r) => Array(cols).fill(r === 0 || r === rows ? 1 : 0)),
@@ -176,6 +176,93 @@ BOT_JS = r"""
 """
 
 
+# Runs in the page: each power-up in a walled box, plus a snapshot carrying them to the guest.
+POWERS_JS = r"""
+(async () => {
+    const S = window.ricochetTanks.sim, N = await import('/web/ricochet-tanks/net.js'), P = S.POWER, cols = 7, rows = 5;
+    const idle = { up: false, down: false, left: false, right: false };
+    const run = (g, seconds, inputs = [idle, idle]) => { for (let t = 0; t < seconds; t += S.STEP) S.step(g, S.STEP, inputs); };
+    const arena = (powerUps = true) => {
+        const g = S.createGame();
+        S.newMatch(g, [0, 0], 0, powerUps);
+        g.maze = {
+            cols, rows,
+            h: Array.from({ length: rows + 1 }, (_, r) => Array(cols).fill(r === 0 || r === rows ? 1 : 0)),
+            v: Array.from({ length: rows }, () => Array.from({ length: cols + 1 }, (_, c) => (c === 0 || c === cols ? 1 : 0))),
+        };
+        g.walls = S.buildWalls(g.maze);
+        g.phase = S.PHASE.PLAY;
+        g.tanks = [{ x: 90, y: 150, a: 0, alive: true }, { x: 330, y: 150, a: Math.PI, alive: true }];
+        return g;
+    };
+    const out = {};
+    let g = arena();
+    run(g, S.CRATE_FIRST_S + 0.1);
+    out.aCrateTurnsUp = g.crates.length === 1;
+    g = arena(false);
+    run(g, S.CRATE_FIRST_S + 0.1);
+    out.noCratesWithPowerUpsOff = g.crates.length === 0;
+
+    g = arena();
+    g.crates = [{ id: 1, kind: P.spread, x: 96, y: 150 }];
+    run(g, S.STEP);
+    out.drivingOverACrateGivesItsPower = g.powers[0]?.kind === P.spread && g.powers[0].left === 3 && g.crates.length === 0;
+    S.queueFire(g, 0);
+    run(g, S.STEP);
+    out.spreadFiresThreeShells = g.bullets.filter(b => b.owner === 0).length === 3 && g.powers[0].left === 2;
+
+    g = arena();
+    g.powers[0] = { kind: P.fast, left: 10 };
+    S.queueFire(g, 0);
+    run(g, S.STEP);
+    out.fastShellsAreFaster = Math.abs(Math.hypot(g.bullets[0].vx, g.bullets[0].vy) - S.BULLET_SPEED * S.FAST_SHELLS) < 1e-6;
+    run(g, 10);
+    out.timedPowersRunOut = g.powers[0] === null;
+
+    g = arena();
+    g.powers[1] = { kind: P.shield, left: 1 };
+    const t1 = g.tanks[1];
+    g.bullets.push({ id: 50, owner: 0, x: t1.x - 16, y: t1.y, vx: 165, vy: 0, age: 0, armed: true });
+    run(g, 0.2);
+    out.shieldTakesOneHit = t1.alive && g.powers[1] === null && g.bullets.length === 0;
+    g.bullets.push({ id: 51, owner: 0, x: t1.x - 16, y: t1.y, vx: 165, vy: 0, age: 0, armed: true });
+    run(g, 0.2);
+    out.butNotTwo = !t1.alive;
+
+    g = arena();
+    g.powers[0] = { kind: P.mine, left: 3 };
+    S.queueFire(g, 0);
+    run(g, S.STEP);
+    const mine = g.mines[0];
+    out.fireDropsAMine = g.mines.length === 1 && g.bullets.length === 0 && g.powers[0].left === 2 && Math.abs(mine.x - 90) < 1;
+    run(g, 1.2);
+    out.itsOwnerIsSafeSittingOnIt = g.tanks[0].alive && g.mines.length === 1;
+    g = arena();
+    g.mines = [{ id: 60, owner: 0, x: 210, y: 150, age: 0, clear: true }];
+    g.tanks[1].x = 210;
+    run(g, 0.5);
+    out.aMineIsHarmlessWhileArming = g.tanks[1].alive;
+    run(g, 0.6);
+    out.thenItBlowsUpTheOtherTank = !g.tanks[1].alive && g.mines.length === 0;
+    g = arena();
+    g.mines = [{ id: 61, owner: 1, x: 210, y: 150, age: 5, clear: true }];
+    g.bullets.push({ id: 62, owner: 0, x: 180, y: 150, vx: 165, vy: 0, age: 1, armed: true });
+    run(g, 0.3);
+    out.aShellSetsOffAMine = g.mines.length === 0 && g.bullets.length === 0 && g.tanks.every(t => t.alive);
+
+    g = arena();
+    g.crates = [{ id: 70, kind: P.laser, x: 210, y: 90 }];
+    g.mines = [{ id: 71, owner: 1, x: 270, y: 210, age: 2, clear: true }];
+    g.powers = [{ kind: P.shield, left: 1 }, null];
+    const snap = N.parseSnapshot(N.snapshotMessage(g, 1, 0, false), g.maze);
+    const view = snap && N.interpolate([snap], 0);
+    out.snapshotsCarryPowerUps = !!view && view.crates[0]?.kind === P.laser && view.mines[0]?.armed === true
+        && view.powers[0]?.kind === P.shield && view.powers[1] === null;
+    return out;
+})()
+"""
+
+
 def run_bot_test(browser, base):
     results = []
     check = lambda name, ok, detail="": results.append((name, bool(ok), str(detail)))
@@ -221,6 +308,8 @@ def run_local_test(browser, base):
         p = tab.js(PHYSICS_JS)
         check("200 random mazes are all connected", p["connected"])
         check("maze borders are always closed", p["closed"])
+        for name, ok in tab.js(POWERS_JS).items():
+            check(f"power-ups: {name}", ok)
         hits = tab.js(HITS_JS)
         for name, ok in hits.items():
             check(f"hull hit box: {name}", ok)
@@ -231,6 +320,8 @@ def run_local_test(browser, base):
         tab.js("document.getElementById('mode-local').click()")
         tab.wait("ricochetTanks.garage.open", 5)
         check("one-keyboard mode opens the tank picker", tab.js("!document.getElementById('garage').hidden && document.getElementById('arena').hidden"))
+        tab.js("document.querySelector('[data-powers=\"off\"]').click()")
+        check("the picker switches power-ups off", tab.js("ricochetTanks.garage.powerUps") is False)
         tap(tab, "KeyS")                      # copper: Standard → Scout
         tap(tab, "ArrowDown")                 # blue: Standard → Scout → Heavy
         tap(tab, "ArrowDown")
@@ -347,8 +438,8 @@ def run_network_test(browser, base):
         tap(A, "KeyS")
         B.wait("ricochetTanks.garage.picks[0] === 1", 5)
         check("host's pick reaches the guest", True)
-        A.js("document.querySelector('[data-target=\"10\"]').click()")
-        B.wait("ricochetTanks.garage.target === 10", 5)
+        A.js("document.querySelector('[data-target=\"10\"]').click(); document.querySelector('[data-powers=\"off\"]').click()")
+        B.wait("ricochetTanks.garage.target === 10 && ricochetTanks.garage.powerUps === false", 5)
         check("host's points-to-win reach the guest, who can't change them", B.js("document.querySelector('[data-target=\"3\"]').disabled"))
         tap(B, "Space")
         A.wait("ricochetTanks.garage.ready[1]", 5)
@@ -374,6 +465,11 @@ def run_network_test(browser, base):
         guest_tank = B.js("[ricochetTanks.view.tanks[1].x, ricochetTanks.view.tanks[1].y]")
         gap = abs(host_tank[0] - guest_tank[0]) + abs(host_tank[1] - guest_tank[1])
         check("guest draws where the host says", gap < 2, f"{gap:.2f} units apart")
+        check("power-ups off reaches the guest's game", B.js(f"{g}.powerUps") is False)
+        A.js(f"{g}.crates = [{{ id: 77777, kind: 2, x: 30, y: 30 }}]; {g}.powers[1] = {{ kind: 2, left: 1 }}")
+        B.wait("ricochetTanks.view.crates.length === 1 && ricochetTanks.view.powers[1]?.kind === 2", 3)
+        check("crates and powers reach the guest", True)
+        A.js(f"{g}.crates = []; {g}.powers = [null, null]")
         tap(B, "Space")
         time.sleep(0.2)
         check("guest's Space fires a shell on the host", 1 in A.js(f"{g}.bullets.map(b => b.owner)"))

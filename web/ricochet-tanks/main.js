@@ -8,7 +8,9 @@
 
 import { mountPairing } from '../lib/qr-pair.js';
 import * as sim from './sim.js';
-import { createGame, newMatch, step, queueFire, makeMaze, buildWalls, matchWinner, PHASE, STEP, TANK_TYPES, MAX_PENDING_FIRE } from './sim.js';
+import {
+    createGame, newMatch, step, queueFire, makeMaze, buildWalls, matchWinner, PHASE, STEP, TANK_TYPES, MAX_PENDING_FIRE, POWERS, POWER,
+} from './sim.js';
 import {
     APP, maskToInput, inputMessage, parseInput, roundMessage, parseRound, snapshotMessage, parseSnapshot, interpolate,
     garageMessage, pickMessage,
@@ -73,6 +75,23 @@ const sound = {
         noise.connect(filter).connect(gain).connect(ctx.destination);
         noise.start(t);
     },
+    // A short tone sliding from one pitch to another.
+    tone(type, from, to, length, volume, delay = 0) {
+        if (!this.ready()) return;
+        const ctx = this.ctx, t = ctx.currentTime + delay;
+        const osc = ctx.createOscillator(), gain = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(from, t);
+        osc.frequency.exponentialRampToValueAtTime(to, t + length);
+        gain.gain.setValueAtTime(volume, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + length);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + length + 0.02);
+    },
+    pickup() { this.tone('sine', 660, 990, 0.08, 0.1); this.tone('sine', 880, 1320, 0.1, 0.1, 0.08); },
+    ping() { this.tone('triangle', 1500, 1100, 0.35, 0.12); },
+    drop() { this.tone('sine', 150, 80, 0.15, 0.15); },
     // A rising three-note arpeggio for winning a match.
     fanfare() {
         if (!this.ready()) return;
@@ -92,6 +111,8 @@ const sound = {
 };
 
 const explode = (index, x, y) => { renderer.explode(index, x, y); sound.boom(); };
+const shieldPop = (index) => { renderer.shieldPop(index); sound.ping(); };
+const mineBlast = (x, y) => { renderer.blast(x, y); sound.boom(); };
 
 // What the simulation tells the page about.
 const simEvents = {
@@ -99,6 +120,10 @@ const simEvents = {
     destroyed: explode,
     roundStarted: () => afterNewRound(),
     matchOver: () => { sound.fanfare(); afterScoreChange(); },
+    pickedUp: () => sound.pickup(),
+    shielded: (index) => shieldPop(index),
+    mineDropped: () => sound.drop(),
+    mineBlast,
 };
 
 function afterNewRound() {
@@ -117,8 +142,8 @@ const garage = createGarage({
     renderer,
     getMode: () => mode,
     getLink: () => link,
-    onStart: (picks, target, level) => {
-        newMatch(game, picks, target);
+    onStart: ({ picks, target, level, powerUps }) => {
+        newMatch(game, picks, target, powerUps);
         bot = mode === 'bot' ? botLib.createBot(botLib.BOT_LEVELS[level]) : null;
         afterNewRound();                 // the host's 'round' tells the guest
     },
@@ -227,6 +252,16 @@ function onGuestMessage(msg) {
         // Effects the guest works out for itself: a tank that just died, a shell just fired.
         const previous = guest.snapshots[guest.snapshots.length - 1];
         snap.tk.forEach((t, i) => { if (previous?.tk[i][3] === 1 && t[3] === 0) explode(i, t[0], t[1]); });
+        if (previous) {
+            snap.pw.forEach(([kind, left], i) => {
+                const [oldKind, oldLeft] = previous.pw[i];
+                if (kind >= 0 && (kind !== oldKind || left > oldLeft + 0.5)) sound.pickup();
+                if (oldKind === POWER.shield && kind !== POWER.shield && snap.tk[i][3] === 1) shieldPop(i);
+            });
+            const mines = new Set(snap.m.map(([id]) => id)), oldMines = new Set(previous.m.map(([id]) => id));
+            previous.m.forEach(([id, , x, y]) => { if (!mines.has(id)) mineBlast(x, y); });
+            if (snap.m.some(([id]) => !oldMines.has(id))) sound.drop();
+        }
         const fresh = snap.b.filter(([id]) => id > guest.newestBulletId);
         if (fresh.length) {
             if (previous) {
@@ -268,7 +303,7 @@ function onConnected(newLink, { reconnected }) {
         const g = garage.state;
         g.ready[1] = false;
         if (!reconnected || (!game.maze && !g.open)) garage.open();
-        else link.send(g.open ? garageMessage(g.picks, g.ready, g.target) : roundMessage(game));
+        else link.send(g.open ? garageMessage(g.picks, g.ready, g.target, g.powerUps) : roundMessage(game));
     } else {
         // Wait for the host to say whether we're picking tanks or mid-match.
         game.maze = null;
@@ -338,6 +373,17 @@ function showMenu() {
     $('pairing-wrap').hidden = true;
     $('mode-pick').hidden = false;
     $('about').hidden = false;
+}
+
+// The power each tank holds, beside its score: "Spread ×2", "Laser 7s".
+function updatePowerReadout(view) {
+    for (const i of [0, 1]) {
+        const power = view?.tanks[i]?.alive ? view.powers?.[i] : null;
+        const info = power && POWERS[power.kind];
+        const text = !info ? '' : info.seconds ? `${info.short} ${Math.ceil(power.left)}s` : info.uses > 1 ? `${info.short} ×${power.left}` : info.short;
+        const node = $(`power-${i}`);
+        if (node.textContent !== text) node.textContent = text;
+    }
 }
 
 function updateScoreboard() {
@@ -458,13 +504,19 @@ function frame(now) {
             accumulator = 0;
         }
         if (mode === 'host') sendSnapshot(now, paused);
-        if (game.maze) view = { tanks: game.tanks, bullets: game.bullets, phase: game.phase, paused, types: game.tankTypes };
+        if (game.maze) {
+            view = {
+                tanks: game.tanks, bullets: game.bullets, crates: game.crates, mines: game.mines, powers: game.powers,
+                phase: game.phase, paused, types: game.tankTypes,
+            };
+        }
     } else {
         sendInput(now);
         view = interpolate(guest.snapshots, link?.clockReady ? link.sharedNow() - INTERP_MS : Infinity);
         if (view) view.types = game.tankTypes;
     }
     renderer.draw(game.maze, game.walls, view, chooseBanner(view, now), dt);
+    updatePowerReadout(view);
     lastView = view;
 }
 requestAnimationFrame(frame);
