@@ -123,6 +123,27 @@ export function createRenderer(canvas) {
         ctx.globalAlpha = 1;
     }
 
+    // A row of dots under a tank, one per shell it may have in the air: filled for the shells it
+    // can still fire, hollow for those flying. Not turned with the tank, so it always reads left to right.
+    function drawShellsLeft(t, index, type, bullets) {
+        const total = (TANK_TYPES[type] ?? TANK_TYPES[0]).shells;
+        const flying = bullets.reduce((n, b) => n + (b.owner === index ? 1 : 0), 0);
+        const gap = 5.2, r = 1.8, y = t.y + 22;
+        const left = t.x - (total - 1) * gap / 2;
+        ctx.lineWidth = 0.9;
+        for (let n = 0; n < total; n++) {
+            ctx.beginPath();
+            ctx.arc(left + n * gap, y, r, 0, Math.PI * 2);
+            if (n < total - flying) {
+                ctx.fillStyle = palette.tanks[index];
+                ctx.fill();
+            } else {
+                ctx.strokeStyle = palette.inkSoft;
+                ctx.stroke();
+            }
+        }
+    }
+
     // A bright burst at the muzzle, following the tank while it fades.
     function drawFlash(t, timeLeft) {
         const fade = timeLeft / FLASH_S;
@@ -252,6 +273,7 @@ export function createRenderer(canvas) {
                     view.tanks.forEach((t, i) => {
                         if (!t.alive) return;
                         drawTank(ctx, t, palette.tanks[i], view.types?.[i]);
+                        drawShellsLeft(t, i, view.types?.[i], view.bullets);
                         if (flashes[i] > 0) drawFlash(t, flashes[i]);
                     });
                     ctx.fillStyle = palette.ink;
