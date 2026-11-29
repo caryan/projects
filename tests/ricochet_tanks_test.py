@@ -180,6 +180,8 @@ def run_local_test(browser, base):
         # A shell aimed at blue scores copper a point once the round ends.
         tab.js("document.getElementById('new-match-btn').click()")
         check("New match goes back to the picker, keeping the picks", tab.js("ricochetTanks.garage.open") and tab.js("ricochetTanks.garage.picks") == [1, 2])
+        tab.js("document.querySelector('[data-target=\"3\"]').click()")
+        check("the picker sets points to win", tab.js("ricochetTanks.garage.target") == 3)
         tap(tab, "KeyQ")
         tap(tab, "KeyM")
         tab.wait(f"!ricochetTanks.garage.open && {g}.round === 1 && {g}.phase === 1", 5)
@@ -187,6 +189,21 @@ def run_local_test(browser, base):
         tab.wait(f"{g}.round === 2", 6)
         check("a hit on blue scores copper a point", tab.js(f"{g}.scores") == [1, 0], tab.js(f"{g}.scores"))
         check("score shows in the bar", tab.js("document.getElementById('score-0').textContent") == "1")
+        check("the bar shows points to win", tab.js("document.getElementById('target').textContent") == "first to 3")
+
+        # Reaching 3 wins the match: the arena freezes, then fire is a rematch.
+        tab.wait(f"{g}.phase === 1", 3)
+        tab.js(f"(() => {{ const G = {g}, t = G.tanks[1]; G.scores = [2, 0]; G.bullets.push({{ id: 9998, owner: 0, x: t.x - 6, y: t.y, vx: 165, vy: 0, age: 0, armed: true }}); }})()")
+        tab.wait(f"{g}.phase === 3", 6)
+        check("reaching the target wins the match", tab.js(f"{g}.scores") == [3, 0] and tab.js(f"{g}.round") == 2, tab.js(f"{g}.scores"))
+        tap(tab, "KeyM")
+        time.sleep(0.2)
+        check("fire straight after the win doesn't rematch", tab.js(f"{g}.phase") == 3)
+        time.sleep(1.5)
+        tap(tab, "KeyM")
+        tab.wait(f"{g}.round === 1", 3)
+        check("then fire starts a rematch, same tanks and target", tab.js(f"{g}.scores") == [0, 0]
+              and tab.js(f"{g}.tankTypes") == [1, 2] and tab.js(f"{g}.target") == 3)
     except Exception as e:
         check("local run crashed", False, e)
     report("one keyboard: web/ricochet-tanks.html", results, tab.errors)
@@ -235,6 +252,9 @@ def run_network_test(browser, base):
         tap(A, "KeyS")
         B.wait("ricochetTanks.garage.picks[0] === 1", 5)
         check("host's pick reaches the guest", True)
+        A.js("document.querySelector('[data-target=\"10\"]').click()")
+        B.wait("ricochetTanks.garage.target === 10", 5)
+        check("host's points-to-win reach the guest, who can't change them", B.js("document.querySelector('[data-target=\"3\"]').disabled"))
         tap(B, "Space")
         A.wait("ricochetTanks.garage.ready[1]", 5)
         check("guest's ready reaches the host, which waits for its own", A.js("ricochetTanks.garage.open"))
@@ -276,6 +296,16 @@ def run_network_test(browser, base):
         check("guest's scoreboard updates", B.js("document.getElementById('score-1').textContent") == "1")
         check("next round's maze reaches the guest", A.js(f"JSON.stringify({g}.maze)") == B.js(f"JSON.stringify({g}.maze)"))
 
+        # Blue reaches 10: both laptops show the win, and the guest's Space is a rematch.
+        A.wait(f"{g}.phase === 1", 3)
+        A.js(f"(() => {{ const G = {g}, t = G.tanks[0]; G.scores = [0, 9]; G.bullets.push({{ id: 99998, owner: 1, x: t.x - 6, y: t.y, vx: 165, vy: 0, age: 0, armed: true }}); }})()")
+        B.wait(f"ricochetTanks.view && ricochetTanks.view.phase === 3 && {g}.scores[1] === 10", 6)
+        check("the guest sees the match won, with the final score", B.js(f"{g}.target") == 10)
+        time.sleep(1.6)
+        tap(B, "Space")
+        B.wait(f"{g}.round === 1 && {g}.scores[1] === 0", 4)
+        check("the guest's fire starts a rematch on both laptops", A.js(f"{g}.round") == 1 and A.js(f"{g}.scores") == [0, 0])
+
         # A forged fire count can't stall the host or overfill the queue. (Its huge sequence
         # number also makes the host ignore the guest's real keys until they pair again.)
         B.js("ricochetTanks.link.sendFast({ t: 'in', n: 1e12, k: 0, f: 9e15 })")
@@ -286,10 +316,11 @@ def run_network_test(browser, base):
         B.wait("document.getElementById('conn-text').textContent === 'They disconnected'", 5)
         check("Disconnect is announced on the other side", True)
         check("button becomes Pair again", A.js("document.getElementById('leave-btn').textContent") == "Pair again")
+        A.js(f"{g}.scores = [2, 1]")
         B.js(f"{g}.scores = [0, 0]; {g}.maze = null")   # the host's resync has to restore these
         pair(first=False)
         B.wait(f"{g}.maze", 5)
-        check("Pair again resumes the match (scores kept, maze resent)", B.js(f"{g}.scores") == [0, 1] and A.js(f"{g}.round") == 2
+        check("Pair again resumes the match (scores kept, maze resent)", B.js(f"{g}.scores") == [2, 1] and A.js(f"{g}.round") == B.js(f"{g}.round")
               and A.js(f"JSON.stringify({g}.maze)") == B.js(f"JSON.stringify({g}.maze)"), B.js(f"{g}.scores"))
 
         B.call("Page.navigate", url="about:blank")

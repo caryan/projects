@@ -13,9 +13,13 @@ export const BULLET_LIFE = 9;        // seconds
 export const MAX_PENDING_FIRE = 3;   // queued shots per tank
 export const READY_S = 1.0;          // frozen "Round N" banner at the start of a round
 export const END_S = 2.6;            // time between the first hit and the next round
+export const OVER_LOCK_S = 1.5;      // after a match is won, fire presses wait this long before a rematch
 export const STEP = 1 / 120;         // fixed simulation step, seconds
 export const MAZE_SIZES = [[7, 5], [8, 5], [8, 6], [9, 6], [10, 6], [10, 7]];
-export const PHASE = { READY: 0, PLAY: 1, END: 2 };
+export const PHASE = { READY: 0, PLAY: 1, END: 2, OVER: 3 };
+export const MATCH_TARGETS = [3, 5, 10, 0];   // points to win a match; 0 is endless
+export const DEFAULT_TARGET = 5;
+export const isTarget = (n) => MATCH_TARGETS.includes(n);
 
 // The tanks a player can pick, by index (the index is what goes over the link). They trade
 // speed for firepower, with the same shells; the hull is what a shell has to touch to hit,
@@ -45,6 +49,7 @@ export function createGame() {
         nextBulletId: 1,
         pendingFire: [0, 0],         // shots waiting for the next step, per tank
         scores: [0, 0],
+        target: DEFAULT_TARGET,      // points to win the match (0: endless)
         lastResult: null,            // null (no round yet), -1 draw, or the winning tank index
         phase: PHASE.READY,
         phaseTime: 0,
@@ -136,14 +141,19 @@ export function newRound(game) {
     game.phaseTime = 0;
 }
 
-// tankTypes: each player's pick from TANK_TYPES (defaults to the last match's).
-export function newMatch(game, tankTypes = game.tankTypes) {
+// tankTypes: each player's pick from TANK_TYPES; target: points to win. Both default to the
+// last match's, which is what a rematch uses.
+export function newMatch(game, tankTypes = game.tankTypes, target = game.target) {
     game.tankTypes = tankTypes.map(k => (isTankType(k) ? k : 0));
+    game.target = isTarget(target) ? target : DEFAULT_TARGET;
     game.scores = [0, 0];
     game.lastResult = null;
     game.round = 0;
     newRound(game);
 }
+
+// The tank that has won the match, or -1 while it's still on (or endless).
+export const matchWinner = (game) => (game.target ? game.scores.findIndex(s => s >= game.target) : -1);
 
 export function queueFire(game, index) {
     game.pendingFire[index] = Math.min(MAX_PENDING_FIRE, game.pendingFire[index] + 1);
@@ -247,10 +257,16 @@ function fire(game, index, events) {
 /**
  * One fixed step of the rules.
  *   inputs: [{ up, down, left, right }, …] per tank
- *   events: optional callbacks fired(index), destroyed(index, x, y), roundStarted()
+ *   events: optional callbacks fired(index), destroyed(index, x, y), roundStarted(), matchOver(winner)
  */
 export function step(game, dt, inputs, events = {}) {
     game.phaseTime += dt;
+    if (game.phase === PHASE.OVER) {
+        // The match is won and the arena is frozen. After a moment, anyone's fire is a rematch.
+        if (game.phaseTime < OVER_LOCK_S) game.pendingFire = [0, 0];
+        else if (game.pendingFire.some(n => n > 0)) { newMatch(game); events.roundStarted?.(); }
+        return;
+    }
     if (game.phase === PHASE.READY && game.phaseTime >= READY_S) { game.phase = PHASE.PLAY; game.phaseTime = 0; }
     const canDrive = game.phase !== PHASE.READY;
     game.tanks.forEach((t, i) => {
@@ -301,7 +317,15 @@ export function step(game, dt, inputs, events = {}) {
         const standing = game.tanks.map((t, i) => (t.alive ? i : -1)).filter(i => i >= 0);
         if (standing.length === 1) game.scores[standing[0]]++;
         game.lastResult = standing.length === 1 ? standing[0] : -1;
-        newRound(game);
-        events.roundStarted?.();
+        const winner = matchWinner(game);
+        if (winner >= 0) {
+            game.phase = PHASE.OVER;
+            game.phaseTime = 0;
+            game.pendingFire = [0, 0];
+            events.matchOver?.(winner);
+        } else {
+            newRound(game);
+            events.roundStarted?.();
+        }
     }
 }

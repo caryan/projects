@@ -3,8 +3,9 @@
 // One keyboard: both players pick on this laptop. Host: owns the garage, and picks[1] and
 // ready[1] come from the guest's 'pick' messages. Guest: picks[1] and ready[1] are its own,
 // and the host's side (and whether the garage is open at all) come from 'garage' messages.
+// The points to win a match are set on this laptop, or by the host.
 
-import { TANK_TYPES, MAX_SHELLS, isTankType } from './sim.js';
+import { TANK_TYPES, MAX_SHELLS, MATCH_TARGETS, DEFAULT_TARGET, isTankType, isTarget } from './sim.js';
 import { garageMessage, parseGarage, pickMessage, parsePick } from './net.js';
 
 const $ = (id) => document.getElementById(id);
@@ -17,11 +18,11 @@ const el = (tag, className, text) => {
 
 /**
  * getMode(): null | 'local' | 'host' | 'guest'     getLink(): the open PeerLink or null
- * onStart(picks): both players are ready (never called on the guest, which waits for 'round')
+ * onStart(picks, target): both players are ready (never called on the guest, which waits for 'round')
  * onViewChange(): the garage opened or closed, so the page can update what's around it
  */
 export function createGarage({ renderer, getMode, getLink, onStart, onViewChange }) {
-    const state = { open: false, picks: [0, 0], ready: [false, false] };
+    const state = { open: false, picks: [0, 0], ready: [false, false], target: DEFAULT_TARGET };
     const myIndex = () => (getMode() === 'guest' ? 1 : 0);
     const canPick = (i) => getMode() === 'local' || i === myIndex();
     const isNetwork = () => getMode() === 'host' || getMode() === 'guest';
@@ -30,10 +31,10 @@ export function createGarage({ renderer, getMode, getLink, onStart, onViewChange
     // After any change: tell the other laptop, and start once both players are ready.
     function changed() {
         if (getMode() === 'guest') send(pickMessage(state.picks[1], state.ready[1]));
-        if (getMode() === 'host') send(garageMessage(state.picks, state.ready));
+        if (getMode() === 'host') send(garageMessage(state.picks, state.ready, state.target));
         if (getMode() !== 'guest' && state.ready.every(Boolean)) {
             close();
-            onStart(state.picks.slice());
+            onStart(state.picks.slice(), state.target);
         } else {
             render();
         }
@@ -42,7 +43,7 @@ export function createGarage({ renderer, getMode, getLink, onStart, onViewChange
     function open() {
         state.open = true;
         state.ready = [false, false];
-        if (getMode() === 'host') send(garageMessage(state.picks, state.ready));
+        if (getMode() === 'host') send(garageMessage(state.picks, state.ready, state.target));
         updateView();
     }
 
@@ -59,6 +60,14 @@ export function createGarage({ renderer, getMode, getLink, onStart, onViewChange
         changed();
     }
     const cycle = (i, delta) => choose(i, (state.picks[i] + delta + TANK_TYPES.length) % TANK_TYPES.length);
+
+    // A different goal is a different match, so both players confirm again.
+    function setTarget(target) {
+        if (!state.open || getMode() === 'guest' || !isTarget(target) || target === state.target) return;
+        state.target = target;
+        state.ready = [false, false];
+        changed();
+    }
 
     function toggleReady(i) {
         if (!state.open || !canPick(i)) return;
@@ -110,6 +119,18 @@ export function createGarage({ renderer, getMode, getLink, onStart, onViewChange
         col.append(head, list, readyButton);
         return { col, title, status, options, previews, readyButton };
     });
+    // "First to: 3 5 10 Endless", below the columns.
+    const targetRow = $('garage-target');
+    targetRow.append(el('span', 'label', 'First to'));
+    const targetButtons = MATCH_TARGETS.map((target) => {
+        const button = el('button', 'target-option', target ? String(target) : 'Endless');
+        button.type = 'button';
+        button.dataset.target = target;
+        button.addEventListener('click', (event) => { event.currentTarget.blur(); setTarget(target); });
+        targetRow.append(button);
+        return button;
+    });
+
     const drawPreviews = () => columns.forEach(({ previews }, i) => previews.forEach((c, k) => renderer.drawPreview(c, k, i)));
     drawPreviews();
     renderer.onPaletteChange(drawPreviews);
@@ -131,6 +152,10 @@ export function createGarage({ renderer, getMode, getLink, onStart, onViewChange
             view.readyButton.hidden = !mine;
             view.readyButton.textContent = state.ready[i] ? `Ready ✓ (${readyKeys[i]} to undo)` : `Ready (${readyKeys[i]})`;
         });
+        targetButtons.forEach((button) => {
+            button.setAttribute('aria-pressed', String(Number(button.dataset.target) === state.target));
+            button.disabled = getMode() === 'guest';
+        });
     }
 
     // Show the garage or the arena, whichever this moment needs.
@@ -143,7 +168,7 @@ export function createGarage({ renderer, getMode, getLink, onStart, onViewChange
     }
 
     return {
-        state, open, close, choose, cycle, toggleReady, render, updateView,
+        state, open, close, choose, cycle, toggleReady, setTarget, render, updateView,
 
         // Host: the guest's pick. Mid-match it just waits for the next garage.
         onPick(msg) {
@@ -161,6 +186,8 @@ export function createGarage({ renderer, getMode, getLink, onStart, onViewChange
             state.open = true;
             state.picks[0] = update.picks[0];
             state.ready[0] = update.ready[0];
+            if (update.target !== state.target) state.ready[1] = false;   // the host changed the goal
+            state.target = update.target;
             updateView();
         },
     };

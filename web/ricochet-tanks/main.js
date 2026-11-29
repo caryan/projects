@@ -7,7 +7,7 @@
 
 import { mountPairing } from '../lib/qr-pair.js';
 import * as sim from './sim.js';
-import { createGame, newMatch, step, queueFire, makeMaze, buildWalls, PHASE, STEP, TANK_TYPES, MAX_PENDING_FIRE } from './sim.js';
+import { createGame, newMatch, step, queueFire, makeMaze, buildWalls, matchWinner, PHASE, STEP, TANK_TYPES, MAX_PENDING_FIRE } from './sim.js';
 import {
     APP, maskToInput, inputMessage, parseInput, roundMessage, parseRound, snapshotMessage, parseSnapshot, interpolate,
     garageMessage, pickMessage,
@@ -70,6 +70,22 @@ const sound = {
         noise.connect(filter).connect(gain).connect(ctx.destination);
         noise.start(t);
     },
+    // A rising three-note arpeggio for winning a match.
+    fanfare() {
+        if (!this.ready()) return;
+        const ctx = this.ctx, t = ctx.currentTime;
+        [523.25, 659.25, 783.99].forEach((frequency, n) => {
+            const osc = ctx.createOscillator(), gain = ctx.createGain(), at = t + n * 0.13, length = n === 2 ? 0.5 : 0.14;
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(frequency, at);
+            gain.gain.setValueAtTime(0.0001, t);
+            gain.gain.setValueAtTime(0.12, at);
+            gain.gain.exponentialRampToValueAtTime(0.001, at + length);
+            osc.connect(gain).connect(ctx.destination);
+            osc.start(at);
+            osc.stop(at + length + 0.02);
+        });
+    },
 };
 
 const explode = (index, x, y) => { renderer.explode(index, x, y); sound.boom(); };
@@ -79,10 +95,16 @@ const simEvents = {
     fired: () => sound.fire(),
     destroyed: explode,
     roundStarted: () => afterNewRound(),
+    matchOver: () => { sound.fanfare(); afterScoreChange(); },
 };
 
 function afterNewRound() {
     renderer.clearEffects();
+    afterScoreChange();
+}
+
+// The host's 'round' carries the scores, so it goes out for a new round and a won match.
+function afterScoreChange() {
     updateScoreboard();
     if (mode === 'host' && link?.isOpen) link.send(roundMessage(game));
 }
@@ -92,7 +114,7 @@ const garage = createGarage({
     renderer,
     getMode: () => mode,
     getLink: () => link,
-    onStart: (picks) => { newMatch(game, picks); afterNewRound(); },   // the host's 'round' tells the guest
+    onStart: (picks, target) => { newMatch(game, picks, target); afterNewRound(); },   // the host's 'round' tells the guest
     onViewChange: () => updateScoreboard(),
 });
 const myIndex = () => (mode === 'guest' ? 1 : 0);
@@ -182,6 +204,7 @@ function onGuestMessage(msg) {
     } else if (msg.t === 'round') {
         const round = parseRound(msg);
         if (!round) return;
+        if (round.round === game.round && matchWinner(round) >= 0 && game.maze) sound.fanfare();   // the match was just won
         Object.assign(game, round);
         game.walls = buildWalls(game.maze);
         guest.snapshots = [];
@@ -235,7 +258,7 @@ function onConnected(newLink, { reconnected }) {
         const g = garage.state;
         g.ready[1] = false;
         if (!reconnected || (!game.maze && !g.open)) garage.open();
-        else link.send(g.open ? garageMessage(g.picks, g.ready) : roundMessage(game));
+        else link.send(g.open ? garageMessage(g.picks, g.ready, g.target) : roundMessage(game));
     } else {
         // Wait for the host to say whether we're picking tanks or mid-match.
         game.maze = null;
@@ -309,6 +332,7 @@ function updateScoreboard() {
         // The tank each player is driving, once a match is on.
         $(`type-${i}`).textContent = garage.state.open || !game.maze ? '' : `· ${TANK_TYPES[game.tankTypes[i]]?.name ?? ''}`;
     }
+    $('target').textContent = garage.state.open || !game.maze ? '' : game.target ? `first to ${game.target}` : 'endless match';
 }
 
 $('mode-local').addEventListener('click', () => {
@@ -361,6 +385,15 @@ function chooseBanner(view, now) {
     }
     if (view?.paused) return link?.isOpen ? { title: 'Paused', subtitle: 'Waiting for the other laptop' } : disconnected;
     if (view?.phase === PHASE.READY) return { title: `Round ${game.round}`, subtitle: resultText() };
+    if (view?.phase === PHASE.OVER) {
+        const winner = matchWinner(game);
+        const names = ['Copper', 'Blue'];
+        const title = winner < 0 ? 'Match over'
+            : mode === 'local' ? `${names[winner]} wins the match!`
+            : winner === myIndex() ? 'You win the match!' : 'They win the match';
+        const fireKey = mode === 'local' ? 'Q or M' : 'Space';
+        return { title, subtitle: `${game.scores[0]} – ${game.scores[1]}  ·  ${fireKey} for a rematch` };
+    }
     return null;
 }
 
