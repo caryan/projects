@@ -11,6 +11,16 @@ Get the usage numbers for the current session with `uv run python/session_usage.
 - **Tokens:** N in · N cache write · N cache read · N out · ~$N est. at API list prices
 -->
 
+## 2026-12-14 · Why Twelve Notes? (update: review) · `web/why-twelve-notes.html`
+- **Precis:** A review for correctness, plain prose and design. Fixed the hero star, which never finished drawing because its outline was longer than its dash, and made it a keyboard-reachable button. Fixed some claims: the ladders climb three steps, not four; 19 and 31 steps have worse fifths than 12, not better; equal temperament isn't why the keyboard pattern repeats; just-intonation D minor is sour too. Added a note that other traditions use other scales, plainer headings in place of the mannered ones, a roughness threshold that stops a pure fifth showing "near misses", a readout that calls fast beats roughness, and fixes for clipped and struck-through labels and for ♯/♭ falling back to a wide system glyph in the serif text.
+- **Harness / model:** Claude Code 2.1.347 · claude-opus-5-5 (24 calls)
+- **Tokens:** 48 in · 143.4k cache write · 2.80M cache read · 33.9k out · ~$2.39 est. at API list prices
+
+## 2026-12-14 · Why Twelve Notes? (new) · `web/why-twelve-notes.html`
+- **Precis:** An explainer you can listen to, in seven parts. Pitch is a frequency and the ear hears ratios. The octave fuses because every harmonic of 2f is already a harmonic of f, shown as a slowed, strobed view of the two waves and as harmonic ladders that mark matches and near-misses. Simple ratios sound sweet, shown on a roughness curve you can drag across: Sethares' fit to Plomp–Levelt, computed from the same harmonic amplitudes the synth plays, so the "pure sine" toggle makes the valleys vanish. The harmonic series of C is laid out one octave per row as the natural steps. Fifths stack up on a pitch clock, starting on F so notes 1–7 are the white keys and 8–12 the black keys, with a live count of step sizes: only two at 5, 7 and 12. N equal steps per octave are charted against the pure fifth and third. Finally, a keyboard switches between equal, just and Pythagorean tuning and reports how far each chord's intervals are from pure. All sound is Web Audio from one periodic wave per timbre, with one drone at a time.
+- **Harness / model:** Claude Code 2.1.347 · claude-opus-5-5 (20 calls)
+- **Tokens:** 40 in · 162.8k cache write · 2.37M cache read · 104.2k out · ~$3.86 est. at API list prices
+
 ## 2026-11-29 · Ricochet Tanks (update: review, computer opponent, power-ups) · `web/ricochet-tanks.html`
 - **Precis:** A review led to one cleanup commit and five feature commits.
   - **Cleanup:** shells now hit each tank's drawn hull rather than a circle, so the Scout is a smaller target and the Heavy a bigger one. The host caps how many shots a guest's fire count can queue, and the tank picker moved into `garage.js`.

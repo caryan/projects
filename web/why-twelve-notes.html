@@ -1,0 +1,2355 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Why Twelve Notes? — How the Octave and Simple Ratios Built Our Scale</title>
+    <meta name="description" content="An explainer you can listen to: why an octave doubles the frequency, how simple ratios and stacked fifths fill in the other notes, and why we ended up with twelve.">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,500;1,400&family=STIX+Two+Text:ital,wght@0,400..700;1,400..700&display=swap" rel="stylesheet">
+    <style>
+        /* ————— Engineering-pad design tokens (shared site identity) ————— */
+        :root {
+            --paper: #EEF2E3;
+            --grid-minor: rgba(90, 120, 84, 0.13);
+            --grid-major: rgba(90, 120, 84, 0.22);
+            --surface: #F6F8ED;
+            --well: #FFFDF5;
+            --ink: #243240;
+            --ink-soft: #5C6A5E;
+            --line: rgba(36, 50, 64, 0.30);
+            --line-faint: rgba(36, 50, 64, 0.16);
+            --copper: #9A5527;
+            --copper-strong: #8C4E26;
+            --on-accent: #FFFDF5;
+            /* explainer colours: lower note, matching harmonics, clashing harmonics */
+            --blue: #3A6EA5;
+            --good: #3B8A52;
+            --clash: #C8453A;
+            --key-white: #FFFDF5;
+            --key-black: #243240;
+            --key-label: #5C6A5E;
+            --serif: "STIX Two Text", "Times New Roman", serif;
+            --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+        }
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --paper: #191F1A;
+                --grid-minor: rgba(190, 215, 185, 0.055);
+                --grid-major: rgba(190, 215, 185, 0.10);
+                --surface: #212822;
+                --well: #1A201B;
+                --ink: #DEE5D2;
+                --ink-soft: #95A291;
+                --line: rgba(222, 229, 210, 0.30);
+                --line-faint: rgba(222, 229, 210, 0.14);
+                --copper: #D28E58;
+                --copper-strong: #E2A46E;
+                --on-accent: #191F1A;
+                --blue: #7FA8D6;
+                --good: #6CC08A;
+                --clash: #E57368;
+                --key-white: #DEE5D2;
+                --key-black: #0E120F;
+                --key-label: #4A564C;
+            }
+        }
+
+        * { box-sizing: border-box; }
+
+        html { scroll-behavior: smooth; }
+        @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+        body {
+            margin: 0;
+            font-family: var(--serif);
+            font-size: 1.07rem;
+            color: var(--ink);
+            background-color: var(--paper);
+            background-image:
+                linear-gradient(var(--grid-major) 1px, transparent 1px),
+                linear-gradient(90deg, var(--grid-major) 1px, transparent 1px),
+                linear-gradient(var(--grid-minor) 1px, transparent 1px),
+                linear-gradient(90deg, var(--grid-minor) 1px, transparent 1px);
+            background-size: 120px 120px, 120px 120px, 24px 24px, 24px 24px;
+            line-height: 1.6;
+        }
+
+        a { color: inherit; text-decoration-color: var(--copper); text-underline-offset: 3px; }
+        :focus-visible { outline: 2px solid var(--copper); outline-offset: 3px; }
+
+        /* ————— Sticky top bar: home link, volume, stop ————— */
+        .topbar {
+            position: sticky;
+            top: 0;
+            z-index: 20;
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            padding: 8px 20px;
+            background: color-mix(in srgb, var(--paper) 90%, transparent);
+            backdrop-filter: blur(6px);
+            -webkit-backdrop-filter: blur(6px);
+            border-bottom: 1px solid var(--line-faint);
+            font-family: var(--mono);
+            font-size: 0.74rem;
+            letter-spacing: 0.08em;
+            color: var(--ink-soft);
+        }
+        .topbar a { text-decoration: none; }
+        .topbar a:hover { color: var(--copper-strong); }
+        .topbar .spacer { flex: 1; }
+        .topbar label { display: flex; align-items: center; gap: 8px; }
+        .topbar input[type="range"] { width: 110px; }
+        .topbar .btn { padding: 5px 10px; font-size: 0.72rem; }
+        .sound-dot {
+            width: 8px; height: 8px; border-radius: 50%;
+            background: var(--line);
+            transition: background 0.2s;
+        }
+        .sound-dot.on { background: var(--copper); box-shadow: 0 0 0 3px color-mix(in srgb, var(--copper) 25%, transparent); }
+
+        .sheet {
+            max-width: 920px;
+            margin: 0 auto;
+            padding: 44px 22px 80px;
+        }
+
+        /* ————— Hero ————— */
+        .eyebrow {
+            font-family: var(--mono);
+            font-size: 0.72rem;
+            letter-spacing: 0.18em;
+            text-transform: uppercase;
+            color: var(--ink-soft);
+            margin: 0;
+        }
+        .hero {
+            display: grid;
+            grid-template-columns: 1fr 220px;
+            gap: 36px;
+            align-items: center;
+            padding-bottom: 28px;
+            border-bottom: 2px solid var(--ink);
+        }
+        h1 {
+            font-size: clamp(2.7rem, 8vw, 4.8rem);
+            font-weight: 500;
+            line-height: 1.0;
+            letter-spacing: -0.015em;
+            margin: 10px 0 18px;
+        }
+        h1 em { color: var(--copper); }
+        .lede { font-size: 1.22rem; max-width: 56ch; margin: 0; }
+        .hero-star-btn {
+            display: block;
+            width: 100%;
+            padding: 0;
+            border: 0;
+            background: none;
+            color: var(--ink);
+            cursor: pointer;
+            font: inherit;
+        }
+        .hero-star { display: block; width: 100%; height: auto; }
+        .hero-star .accent { color: var(--copper); }
+        .hero-star-btn:hover .accent { color: var(--copper-strong); }
+        /* pathLength="1" on each shape, so the dash covers the whole outline whatever its real length */
+        .hero-star polygon, .hero-star circle {
+            stroke-dasharray: 1;
+            stroke-dashoffset: 1;
+            animation: draw 2.4s ease-out forwards;
+        }
+        .hero-star polygon { animation-delay: 0.4s; }
+        @keyframes draw { to { stroke-dashoffset: 0; } }
+        .hero-caption { display: block; font-family: var(--mono); font-size: 0.68rem; letter-spacing: 0.08em; color: var(--ink-soft); text-align: center; margin-top: 6px; }
+
+        .contents {
+            list-style: none;
+            padding: 0;
+            margin: 26px 0 0;
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+            gap: 4px 28px;
+            font-family: var(--mono);
+            font-size: 0.8rem;
+        }
+        .contents a { display: flex; gap: 10px; padding: 4px 0; text-decoration: none; }
+        .contents a:hover { color: var(--copper-strong); }
+        .contents span { color: var(--copper); min-width: 1.6em; }
+
+        /* ————— Parts ————— */
+        section.part {
+            margin-top: 76px;
+            padding-top: 26px;
+            border-top: 2px solid var(--ink);
+            scroll-margin-top: 48px;
+        }
+        .part-num {
+            font-family: var(--mono);
+            font-size: 0.74rem;
+            letter-spacing: 0.18em;
+            text-transform: uppercase;
+            color: var(--copper);
+            margin: 0;
+        }
+        h2 {
+            font-size: clamp(1.75rem, 4.4vw, 2.5rem);
+            font-weight: 500;
+            line-height: 1.12;
+            margin: 6px 0 16px;
+        }
+        h3 { font-size: 1.32rem; font-weight: 600; margin: 36px 0 8px; }
+        p { max-width: 66ch; margin: 0 0 14px; }
+        .math { font-family: var(--mono); font-size: 0.92em; white-space: nowrap; }
+        /* STIX Two Text has no ♯ or ♭, and the system fallback spaces them widely */
+        .acc { font-family: var(--mono); font-size: 0.9em; }
+
+        .aside {
+            border-left: 3px solid var(--copper);
+            padding: 2px 0 2px 16px;
+            margin: 22px 0;
+            font-style: italic;
+            max-width: 64ch;
+        }
+        .aside p { margin: 0; }
+
+        .bench {
+            background: var(--surface);
+            border: 1px solid var(--line);
+            border-radius: 4px;
+            padding: 16px;
+            margin: 20px 0;
+            box-shadow: 4px 4px 0 var(--line-faint);
+        }
+        .bench canvas { display: block; width: 100%; touch-action: pan-y; }
+        .bench-title {
+            font-family: var(--mono);
+            font-size: 0.7rem;
+            letter-spacing: 0.14em;
+            text-transform: uppercase;
+            color: var(--ink-soft);
+            margin: 0 0 10px;
+        }
+
+        .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
+        .controls .sep { width: 1px; align-self: stretch; background: var(--line-faint); margin: 0 4px; }
+
+        .btn {
+            font-family: var(--mono);
+            font-size: 0.78rem;
+            letter-spacing: 0.03em;
+            padding: 8px 12px;
+            border: 1.5px solid var(--ink);
+            border-radius: 3px;
+            background: var(--well);
+            color: var(--ink);
+            cursor: pointer;
+            transition: background 0.15s, color 0.15s, border-color 0.15s, transform 0.06s;
+        }
+        .btn:hover { border-color: var(--copper); color: var(--copper-strong); }
+        .btn:active { transform: translateY(1px); }
+        .btn.primary { background: var(--copper); border-color: var(--copper); color: var(--on-accent); }
+        .btn.primary:hover { background: var(--copper-strong); border-color: var(--copper-strong); color: var(--on-accent); }
+        .btn[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+        .btn[aria-pressed="true"]::before { content: "■ "; color: var(--copper); }
+        .btn.play[aria-pressed="false"]::before { content: "▶ "; }
+        .btn:disabled { opacity: 0.4; cursor: default; transform: none; }
+        .btn.small { padding: 5px 9px; font-size: 0.72rem; }
+
+        input[type="range"] { accent-color: var(--copper); width: 100%; margin: 0; }
+        .slider-row {
+            display: grid;
+            grid-template-columns: auto 1fr auto;
+            gap: 12px;
+            align-items: center;
+            font-family: var(--mono);
+            font-size: 0.78rem;
+            color: var(--ink-soft);
+            margin: 10px 0;
+        }
+
+        .readout {
+            font-family: var(--mono);
+            font-size: 0.82rem;
+            color: var(--ink-soft);
+            min-height: 1.5em;
+            margin: 8px 0 0;
+        }
+        .readout strong { color: var(--ink); font-weight: 500; }
+        .readout .good { color: var(--good); }
+        .readout .bad { color: var(--clash); }
+        .readout .meh { color: var(--copper); }
+        .chord-report .good { color: var(--good); }
+        .chord-report .bad { color: var(--clash); }
+        .chord-report .meh { color: var(--copper); }
+
+        .legend {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px 18px;
+            font-family: var(--mono);
+            font-size: 0.72rem;
+            color: var(--ink-soft);
+            margin-top: 8px;
+        }
+        .legend i { display: inline-block; width: 12px; height: 4px; margin-right: 6px; vertical-align: middle; border-radius: 2px; }
+
+        .caption { font-size: 0.95rem; color: var(--ink-soft); margin: 10px 0 0; max-width: 70ch; }
+
+        /* ————— Part 4: harmonic rows ————— */
+        .hrows { margin: 6px 0 4px; }
+        .hrow { display: grid; grid-template-columns: 92px 1fr; align-items: center; gap: 8px; }
+        .hrow-label { font-family: var(--mono); font-size: 0.68rem; color: var(--ink-soft); line-height: 1.3; }
+        .hrow-label b { color: var(--ink); font-weight: 500; }
+        .htrack {
+            position: relative;
+            height: 64px;
+            margin: 0 20px 0 18px;   /* room for the half of each end circle that hangs outside */
+            border-left: 1px solid var(--line);
+            /* 12 faint lines: where the piano's keys fall within this octave */
+            background:
+                linear-gradient(var(--line), var(--line)) 0 31px / 100% 1px no-repeat,
+                repeating-linear-gradient(90deg, var(--line-faint) 0 1px, transparent 1px 8.3333%);
+        }
+        .hbtn {
+            position: absolute;
+            top: 14px;
+            transform: translateX(-50%);
+            width: 34px;
+            height: 34px;
+            border-radius: 50%;
+            border: 1.5px solid var(--ink);
+            background: var(--well);
+            color: var(--ink);
+            font-family: var(--mono);
+            font-size: 0.78rem;
+            cursor: pointer;
+            padding: 0;
+            transition: background 0.12s, transform 0.12s;
+        }
+        .hbtn::after {
+            content: attr(data-name);
+            position: absolute;
+            top: 36px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 0.64rem;
+            color: var(--ink-soft);
+            white-space: nowrap;
+            background: var(--surface);   /* so the track's left edge doesn't strike through the C */
+            padding: 0 2px;
+        }
+        .hbtn.off { border-style: dashed; color: var(--ink-soft); }
+        .hbtn:hover { border-color: var(--copper); }
+        .hbtn.ring { background: var(--copper); color: var(--on-accent); transform: translateX(-50%) scale(1.15); }
+
+        .fold-table {
+            border-collapse: collapse;
+            font-family: var(--mono);
+            font-size: 0.8rem;
+            margin: 14px 0;
+        }
+        .fold-table th, .fold-table td { padding: 6px 14px 6px 0; border-bottom: 1px solid var(--line-faint); text-align: left; }
+        .fold-table th { font-weight: 500; color: var(--ink-soft); font-size: 0.7rem; letter-spacing: 0.08em; text-transform: uppercase; }
+        .fold-table td button { white-space: nowrap; }
+
+        /* ————— Part 5: fifth stacker ————— */
+        .stacker { display: grid; grid-template-columns: minmax(240px, 330px) 1fr; gap: 22px; align-items: start; }
+        .stacker canvas.circle { aspect-ratio: 1; max-width: 330px; }
+        .milestone { border: 1px solid var(--line-faint); background: var(--well); padding: 14px 16px; border-radius: 3px; min-height: 196px; }
+        .milestone .count { font-size: 2.4rem; line-height: 1; font-weight: 500; }
+        .milestone .count small { font-size: 1rem; color: var(--ink-soft); font-weight: 400; }
+        .milestone h4 { margin: 8px 0 6px; font-size: 1.1rem; color: var(--copper); }
+        .milestone p { font-size: 0.98rem; margin: 0 0 8px; }
+        .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 0; padding: 0; list-style: none; }
+        .chips li {
+            font-family: var(--mono);
+            font-size: 0.72rem;
+            padding: 3px 8px;
+            border: 1px solid var(--line);
+            border-radius: 12px;
+            background: var(--well);
+        }
+        .chips li.new { border-color: var(--copper); color: var(--copper-strong); }
+        .chips li.comma { border-color: var(--clash); color: var(--clash); }
+        .chips sup, .chips sub { font-size: 0.62rem; }
+
+        /* ————— Keyboards ————— */
+        .keyboard {
+            position: relative;
+            display: flex;
+            height: 150px;
+            margin-top: 12px;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+        }
+        .keyboard.mini { height: 92px; max-width: 420px; }
+        .key {
+            position: relative;
+            border: 1px solid var(--key-black);
+            cursor: pointer;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-end;
+            align-items: center;
+            padding-bottom: 6px;
+            font-family: var(--mono);
+            font-size: 0.62rem;
+            line-height: 1.25;
+            transition: background 0.08s;
+        }
+        .key.white { flex: 1; background: var(--key-white); color: var(--key-label); border-left-width: 0; border-radius: 0 0 4px 4px; }
+        .key.white:first-child { border-left-width: 1px; }
+        .key.black {
+            position: absolute;
+            top: 0;
+            height: 60%;
+            z-index: 2;
+            background: var(--key-black);
+            color: #9AA79A;
+            border-radius: 0 0 3px 3px;
+        }
+        .key kbd { font-family: inherit; opacity: 0.75; }
+        .key.lit.white { background: color-mix(in srgb, var(--copper) 45%, var(--key-white)); color: #243240; }
+        .key.lit.black { background: color-mix(in srgb, var(--copper) 70%, var(--key-black)); color: #FFFDF5; }
+        .key.down.white, .key.down.black { background: var(--copper); color: #FFFDF5; }
+        .key.comma { box-shadow: inset 0 0 0 3px var(--clash); }
+
+        .tuning-pick { display: flex; flex-wrap: wrap; gap: 0; border: 1.5px solid var(--ink); border-radius: 3px; overflow: hidden; width: fit-content; }
+        .tuning-pick label { font-family: var(--mono); font-size: 0.76rem; padding: 8px 12px; cursor: pointer; border-right: 1px solid var(--line); background: var(--well); }
+        .tuning-pick label:last-child { border-right: 0; }
+        .tuning-pick input { position: absolute; opacity: 0; pointer-events: none; }
+        .tuning-pick label:has(input:checked) { background: var(--ink); color: var(--paper); }
+        .tuning-pick label:has(input:focus-visible) { outline: 2px solid var(--copper); outline-offset: -4px; }
+
+        .tunings { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin: 18px 0; }
+        .tunings div { border-top: 2px solid var(--ink); padding-top: 8px; font-size: 0.96rem; }
+        .tunings b { display: block; font-size: 1.05rem; margin-bottom: 4px; }
+
+        .chord-report { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 18px; margin-top: 10px; font-family: var(--mono); font-size: 0.78rem; }
+        .meter { height: 8px; background: var(--line-faint); border-radius: 4px; overflow: hidden; margin-top: 4px; }
+        .meter i { display: block; height: 100%; width: 0; background: var(--good); transition: width 0.3s, background 0.3s; }
+
+        /* ————— Recap ————— */
+        .recap { counter-reset: step; list-style: none; padding: 0; margin: 18px 0; }
+        .recap li { counter-increment: step; display: grid; grid-template-columns: 46px 1fr; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line-faint); max-width: 70ch; }
+        .recap li::before { content: counter(step); font-size: 2rem; line-height: 1; color: var(--copper); font-weight: 500; }
+
+        footer {
+            margin-top: 56px;
+            padding-top: 16px;
+            border-top: 1px solid var(--ink);
+            display: flex;
+            justify-content: space-between;
+            gap: 16px;
+            flex-wrap: wrap;
+            font-family: var(--mono);
+            font-size: 0.72rem;
+            letter-spacing: 0.08em;
+            color: var(--ink-soft);
+        }
+
+        .audio-warning { display: none; background: var(--clash); color: #fff; padding: 10px 20px; font-family: var(--mono); font-size: 0.8rem; }
+        .audio-warning.show { display: block; }
+
+        @media (prefers-reduced-motion: reduce) {
+            .hero-star polygon, .hero-star circle { animation: none; stroke-dashoffset: 0; }
+            .btn, .hbtn, .key { transition: none; }
+        }
+
+        @media (max-width: 720px) {
+            .hero { grid-template-columns: 1fr; }
+            .hero-star-btn { max-width: 180px; }
+            .stacker { grid-template-columns: 1fr; }
+            .stacker canvas.circle { margin: 0 auto; }
+            .hrow { grid-template-columns: 58px 1fr; }
+            .fold-table th:nth-child(2), .fold-table td:nth-child(2) { display: none; }
+            .hbtn { width: 28px; height: 28px; font-size: 0.7rem; }
+            .hbtn::after { top: 30px; }
+            .topbar .label-text { display: none; }
+            .keyboard { height: 120px; }
+            .key kbd { display: none; }
+        }
+    </style>
+</head>
+<body>
+    <div class="audio-warning" id="audio-warning" role="alert">This browser can't play generated sound (no Web Audio support), so the play buttons will stay silent. The pictures still work.</div>
+
+    <div class="topbar">
+        <a href="../index.html">← projects</a>
+        <span class="spacer"></span>
+        <span class="sound-dot" id="sound-dot" title="Lights up while a drone is playing"></span>
+        <label><span class="label-text">VOLUME</span> <input type="range" id="volume" min="0" max="100" value="70" aria-label="Volume"></label>
+        <button class="btn" id="stop-all" type="button">Stop sound</button>
+    </div>
+
+    <div class="sheet">
+        <header class="hero">
+            <div>
+                <p class="eyebrow">An explainer you can listen to · sound on</p>
+                <h1>Why <em>twelve</em> notes?</h1>
+                <p class="lede">A piano repeats the same pattern of twelve notes from the bottom to the top. Both the repeating and the number twelve can be traced to the way strings and columns of air vibrate, plus one numerical near-coincidence. Turn your sound on (headphones help with the low notes) and press everything.</p>
+            </div>
+            <div>
+                <!-- the circle of fifths drawn as a twelve-pointed star: the shape Part 5 builds -->
+                <button class="hero-star-btn" id="hero-star" type="button" aria-label="Play the circle of fifths: twelve notes around a circle, joined by fifths into a star">
+                    <svg class="hero-star" viewBox="0 0 220 220" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="110" cy="110" r="96" stroke-width="1" pathLength="1"/>
+                        <polygon class="accent" stroke="currentColor" id="hero-star-poly" points="" pathLength="1"/>
+                    </svg>
+                    <span class="hero-caption">Click to hear 12 fifths</span>
+                </button>
+            </div>
+        </header>
+
+        <nav aria-label="Contents">
+            <ol class="contents">
+                <li><a href="#pitch"><span>1</span>Pitch is frequency</a></li>
+                <li><a href="#octave"><span>2</span>The octave: double the frequency</a></li>
+                <li><a href="#ratios"><span>3</span>Simple ratios sound sweet</a></li>
+                <li><a href="#harmonics"><span>4</span>Notes from the harmonic series</a></li>
+                <li><a href="#fifths"><span>5</span>Filling the octave with fifths</a></li>
+                <li><a href="#twelve"><span>6</span>Why twelve? The circle almost closes</a></li>
+                <li><a href="#temperament"><span>7</span>The compromise: equal temperament</a></li>
+                <li><a href="#recap"><span>✓</span>The whole story in four steps</a></li>
+            </ol>
+        </nav>
+
+        <!-- ============================== PART 1 ============================== -->
+        <section class="part" id="pitch">
+            <p class="part-num">Part 1</p>
+            <h2>Pitch is frequency</h2>
+            <p>A sound is air pressure shaking back and forth. How many times a second it shakes is its <strong>frequency</strong>, measured in hertz (Hz), and that's what you hear as pitch: faster is higher. Press play and slide.</p>
+
+            <div class="bench">
+                <p class="bench-title">Tone generator</p>
+                <canvas id="scope" style="height: 150px" aria-label="Waveform of the tone: wiggles get closer together as the frequency rises"></canvas>
+                <div class="slider-row">
+                    <span>55 Hz</span>
+                    <input type="range" id="pitch-slider" min="0" max="1000" value="400" aria-label="Frequency">
+                    <span>1760 Hz</span>
+                </div>
+                <div class="controls">
+                    <button class="btn play primary" id="pitch-play" type="button" aria-pressed="false">Play</button>
+                    <span class="sep"></span>
+                    <button class="btn small" data-jump="110" type="button">110 Hz</button>
+                    <button class="btn small" data-jump="220" type="button">220 Hz</button>
+                    <button class="btn small" data-jump="440" type="button">440 Hz</button>
+                    <button class="btn small" data-jump="880" type="button">880 Hz</button>
+                </div>
+                <p class="readout" id="pitch-readout" aria-live="polite"></p>
+            </div>
+
+            <h3>Your ear hears ratios, not differences</h3>
+            <p>Here are two ladders. Both start at 110&nbsp;Hz and climb three steps.</p>
+            <div class="controls">
+                <button class="btn" id="ladder-double" type="button">Times 2 each step: 110, 220, 440, 880</button>
+                <button class="btn" id="ladder-add" type="button">Plus 220 each step: 110, 330, 550, 770</button>
+            </div>
+            <p>The doubling ladder's three steps all sound the same size, and every rung sounds like <em>the same note</em>, only higher. The adding ladder takes a huge leap and then smaller and smaller ones, even though each adds the same number of hertz. So musical distance is about <em>multiplying</em>, and every step in the rest of this story is a ratio.</p>
+        </section>
+
+        <!-- ============================== PART 2 ============================== -->
+        <section class="part" id="octave">
+            <p class="part-num">Part 2</p>
+            <h2>The octave: double the frequency, heard as the same note</h2>
+            <p>Play a note together with the note at exactly twice its frequency. The two fuse so completely that it's hard to tell there are two. Most musical traditions around the world treat notes an octave apart as "the same note": when men and women sing a tune together they usually land an octave apart without noticing. Why does doubling do this?</p>
+
+            <div class="bench">
+                <p class="bench-title">Two notes: 220 Hz, and 220 Hz × the ratio</p>
+                <canvas id="oct-waves" style="height: 230px" aria-label="Slow-motion picture of the low wave, the high wave, and their sum"></canvas>
+                <div class="slider-row">
+                    <span>1.80×</span>
+                    <input type="range" id="oct-slider" min="1800" max="2200" value="2000" aria-label="Ratio of the upper note to the lower note">
+                    <span>2.20×</span>
+                </div>
+                <div class="controls">
+                    <button class="btn play primary" id="oct-play" type="button" aria-pressed="false">Play both</button>
+                    <button class="btn" id="oct-seq" type="button">One, then the other, then both</button>
+                    <span class="sep"></span>
+                    <button class="btn small" data-oct="2" type="button">Exactly 2×</button>
+                    <button class="btn small" data-oct="1.97" type="button">A bit flat (1.97×)</button>
+                    <button class="btn small" data-oct="2.04" type="button">A bit sharp (2.04×)</button>
+                </div>
+                <p class="readout" id="oct-readout" aria-live="polite"></p>
+                <p class="caption">Slow-motion view, strobed in step with the low note so it stands still. The bottom trace is the two waves added together, which is what actually reaches your ear. At exactly 2× the sum locks into one shape that repeats with every cycle of the low note (dashed lines): the pair acts like a single note with a richer colour. Nudge the ratio and the shape starts to churn, which you hear as a wobble called <em>beating</em>.</p>
+            </div>
+
+            <h3>The hidden ingredient: harmonics</h3>
+            <p>A real string, voice or flute never vibrates at just one frequency. A string vibrates as a whole, and at the same time in halves, thirds, quarters and so on. So the note you call "220&nbsp;Hz" actually contains 220, 440, 660, 880&nbsp;Hz and up: the <strong>harmonic series</strong>. (Part 4 lets you hear them one at a time.) Here are the harmonics of both notes, drawn on the same frequency scale:</p>
+
+            <div class="bench">
+                <canvas id="oct-ladder" style="height: 200px" aria-label="Harmonics of the low note above, harmonics of the high note below, with matches and clashes marked"></canvas>
+                <div class="legend">
+                    <span><i style="background: var(--blue)"></i>harmonics of 220 Hz</span>
+                    <span><i style="background: var(--copper)"></i>harmonics of the upper note</span>
+                    <span><i style="background: var(--good)"></i>exact match: they blend</span>
+                    <span><i style="background: var(--clash)"></i>near miss: they rub and buzz</span>
+                </div>
+            </div>
+
+            <p>Every harmonic of the upper note (440, 880, 1320 …) is <em>already in</em> the lower note. Nothing clashes. The higher note adds no new frequencies at all; it only strengthens some that were already there, so your brain files it as the same note. Move the slider off 2× and the green matches split into red near-misses: two frequencies a little apart rub against each other and make the roughness you hear.</p>
+            <div class="aside"><p>So the octave isn't arbitrary. Almost every instrument makes harmonics, and that makes 2:1 the smoothest interval there is. It's why note names repeat: the notes at 110, 220, 440 and 880&nbsp;Hz are all called A.</p></div>
+        </section>
+
+        <!-- ============================== PART 3 ============================== -->
+        <section class="part" id="ratios">
+            <p class="part-num">Part 3</p>
+            <h2>Simple ratios sound sweet</h2>
+            <p>If the octave works because the harmonics line up, other ratios should work less well, depending on how many harmonics they share. Drag across the curve (or use the slider) to try every ratio between "the same note" and an octave. Hold down on the curve to hear it while you drag.</p>
+
+            <div class="bench">
+                <p class="bench-title">Roughness of two notes, 220 Hz and 220 Hz × ratio</p>
+                <canvas id="curve" style="height: 220px; cursor: ew-resize" aria-label="Roughness curve with valleys at simple ratios. Drag to choose a ratio."></canvas>
+                <div class="slider-row">
+                    <span>1×</span>
+                    <input type="range" id="iv-slider" min="1000" max="2000" value="1500" aria-label="Ratio between the two notes">
+                    <span>2×</span>
+                </div>
+                <div class="controls">
+                    <button class="btn play primary" id="iv-play" type="button" aria-pressed="false">Play both</button>
+                    <button class="btn" id="iv-pure" type="button" aria-pressed="false">Pure sine tones (no harmonics)</button>
+                </div>
+                <div class="controls">
+                    <button class="btn small" data-iv="1.2" type="button">6:5</button>
+                    <button class="btn small" data-iv="1.25" type="button">5:4</button>
+                    <button class="btn small" data-iv="1.3333333" type="button">4:3</button>
+                    <button class="btn small" data-iv="1.5" type="button">3:2</button>
+                    <button class="btn small" data-iv="1.6666667" type="button">5:3</button>
+                    <button class="btn small" data-iv="2" type="button">2:1</button>
+                    <span class="sep"></span>
+                    <button class="btn small" data-iv="1.06" type="button">Ugly: 1.06</button>
+                    <button class="btn small" data-iv="1.43" type="button">Ugly: 1.43</button>
+                </div>
+                <p class="readout" id="iv-readout" aria-live="polite"></p>
+                <canvas id="iv-ladder" style="height: 180px; margin-top: 12px" aria-label="Harmonics of both notes with matches and clashes"></canvas>
+            </div>
+
+            <p>The curve is a model of roughness built from listening experiments (Plomp and Levelt's, in the form William Sethares wrote down), worked out for these exact tones. Its valleys sit at ratios of <em>small whole numbers</em>. At 3:2 every second harmonic of the upper note lands on every third harmonic of the lower one; at 4:3 it's every third on every fourth; at 5:4 every fourth on every fifth. The smaller the numbers, the more harmonics coincide and the deeper the valley. These are the intervals musicians call <strong>consonant</strong>: the octave (2:1), the fifth (3:2), the fourth (4:3) and the major third (5:4), then the minor third (6:5) and major sixth (5:3).</p>
+            <div class="aside"><p>Now press "Pure sine tones". A sine wave has no harmonics, so the valleys vanish: only notes very close together sound rough. The sweetness of simple ratios comes from the harmonics.</p></div>
+        </section>
+
+        <!-- ============================== PART 4 ============================== -->
+        <section class="part" id="harmonics">
+            <p class="part-num">Part 4</p>
+            <h2>Notes from the harmonic series</h2>
+            <p>So which notes should fill the octave? The harmonics have already made some suggestions. Here are the first sixteen harmonics of a low C (130.8&nbsp;Hz), laid out one octave per row. The faint lines mark where a piano's twelve keys fall. Tap any circle.</p>
+
+            <div class="bench">
+                <canvas id="string" style="height: 120px" aria-label="A vibrating string showing the harmonic being played"></canvas>
+                <div class="hrows" id="hrows"></div>
+                <div class="controls">
+                    <button class="btn" id="h-climb" type="button">Climb 1 → 16</button>
+                    <button class="btn" id="h-bugle" type="button">Bugle call (harmonics 3 to 8)</button>
+                    <button class="btn" id="h-chord" type="button">Harmonics 4 + 5 + 6 together</button>
+                    <button class="btn" id="h-scale" type="button">Harmonics 8 → 16 as a scale</button>
+                </div>
+                <p class="readout" id="h-readout" aria-live="polite">Tap a harmonic to hear it.</p>
+            </div>
+
+            <p>Each row is one octave, and each row holds twice as many harmonics as the one before: 1, then 2, then 4, then 8. Down low you only get octaves and a fifth. By the fourth row the harmonics are close enough together to make a scale. A bugle or an alphorn has no valves or holes and can only play these harmonics, which is why bugle calls all sound alike.</p>
+            <p>Halve any harmonic until it lies between 1 and 2 and you get its ratio to C within one octave. (Dashed circles, 7, 11, 13 and 14, land well away from any piano key, and most scales leave them out.)</p>
+
+            <table class="fold-table">
+                <thead>
+                    <tr><th>Harmonic</th><th>Fold into one octave</th><th>Ratio to C</th><th>Note</th><th></th></tr>
+                </thead>
+                <tbody>
+                    <tr><td>3</td><td>3 ÷ 2</td><td>3:2</td><td>G, the fifth</td><td><button class="btn small" data-fold="1.5" type="button">C + G</button></td></tr>
+                    <tr><td>5</td><td>5 ÷ 4</td><td>5:4</td><td>E, the major third</td><td><button class="btn small" data-fold="1.25" type="button">C + E</button></td></tr>
+                    <tr><td>9</td><td>9 ÷ 8</td><td>9:8</td><td>D, a whole step</td><td><button class="btn small" data-fold="1.125" type="button">C + D</button></td></tr>
+                    <tr><td>15</td><td>15 ÷ 8</td><td>15:8</td><td>B, the major seventh</td><td><button class="btn small" data-fold="1.875" type="button">C + B</button></td></tr>
+                    <tr><td>4 : 5 : 6</td><td>—</td><td>1 : 5/4 : 3/2</td><td>C E G, the major chord</td><td><button class="btn small" data-fold="chord" type="button">C + E + G</button></td></tr>
+                </tbody>
+            </table>
+
+            <p>That gives C, D, E, G and B. F and A are missing: neither turns up among C's first sixteen harmonics. Look at it from F's side, though: F's third harmonic is a C, so F sits a pure fifth (3:2) <em>below</em> C. The fifth is the simplest ratio after the octave, and it turns out the fifth alone can generate every note we use.</p>
+        </section>
+
+        <!-- ============================== PART 5 ============================== -->
+        <section class="part" id="fifths">
+            <p class="part-num">Part 5</p>
+            <h2>Filling the octave by stacking fifths</h2>
+            <p>Start on a note and keep going up a fifth: multiply by 3/2. Whenever you go past the octave, divide by 2 to bring the note back down, since an octave higher is "the same note" anyway. On the clock below, one lap is one octave, so the folding happens by itself: each fifth carries you 58.5% of the way round. This is roughly how Pythagoras's followers tuned, and it's how violins, violas and cellos are still tuned by ear today: string to string in pure fifths.</p>
+
+            <div class="bench">
+                <div class="stacker">
+                    <canvas class="circle" id="fifth-circle" aria-label="Pitch clock: one turn is an octave, with C at the top. Dots mark the notes found so far."></canvas>
+                    <div>
+                        <div class="milestone" id="milestone" aria-live="polite"></div>
+                        <ul class="chips" id="fifth-chips" aria-label="Notes found so far, with their ratio to C"></ul>
+                    </div>
+                </div>
+                <div class="controls">
+                    <button class="btn primary" id="fifth-add" type="button">Add a fifth (× 3/2)</button>
+                    <button class="btn" id="fifth-undo" type="button">Undo</button>
+                    <button class="btn" id="fifth-reset" type="button">Start over</button>
+                    <span class="sep"></span>
+                    <button class="btn" id="fifth-scale" type="button">Play the scale so far</button>
+                    <button class="btn" id="fifth-comma" type="button" hidden>Hear the comma: F against E♯</button>
+                </div>
+                <canvas id="fifth-ruler" style="height: 110px; margin-top: 6px" aria-label="The octave from C to C as a straight line, with the gaps between notes coloured by size"></canvas>
+                <p class="readout" id="fifth-gaps" aria-live="polite"></p>
+                <div class="keyboard mini" id="fifth-keys" aria-label="One octave of piano keys; the notes found so far light up"></div>
+            </div>
+
+            <p>Keep pressing until you reach 13 and watch the gap readout. Past the first few notes, most counts split the octave into steps of three different sizes, but at <strong>5</strong>, <strong>7</strong> and <strong>12</strong> there are only two. Those are the scales that stuck:</p>
+            <ul>
+                <li><strong>5 notes</strong>: the <em>pentatonic</em> scale, heard in folk music all over the world, from Scotland to China to West Africa.</li>
+                <li><strong>7 notes</strong>: the <em>diatonic</em> scale (do re mi fa sol la ti). These became the white keys and got the letters A to G.</li>
+                <li><strong>12 notes</strong>: every key on the piano. The five new ones are named as sharps or flats of their neighbours, and they are themselves a pentatonic scale: the black keys.</li>
+            </ul>
+        </section>
+
+        <!-- ============================== PART 6 ============================== -->
+        <section class="part" id="twelve">
+            <p class="part-num">Part 6</p>
+            <h2>Why twelve? Because the circle <em>almost</em> closes</h2>
+            <p>The thirteenth note lands just past where you started, but not on it. Twelve fifths climb by <span class="math">(3/2)¹² ≈ 129.75</span>, while seven octaves climb by <span class="math">2⁷ = 128</span>. That leftover sliver, about a quarter of a piano semitone, is the <strong>Pythagorean comma</strong>. No stack of pure fifths ever lands exactly on an octave, because no power of 3 is ever a power of 2. Five fifths miss the nearest octave by nearly a semitone and seven by a bit more than one, so twelve is the first count that comes close.</p>
+            <p>Here's another way to see it. Suppose we divide the octave into N equal steps. How close can those steps get to the two most important pure intervals, the fifth (3:2) and the major third (5:4)? Errors are in <strong>cents</strong>: a piano semitone is 100 cents, and careful listeners start to notice a mistuning at around 5.</p>
+
+            <div class="bench">
+                <p class="bench-title">Octave split into N equal steps: how far off are the best fifth and third?</p>
+                <canvas id="edo-chart" style="height: 240px; cursor: pointer" aria-label="Bar chart: for each number of steps from 2 to 53, the error of the best fifth and the best major third"></canvas>
+                <div class="legend">
+                    <span><i style="background: var(--copper)"></i>fifth error</span>
+                    <span><i style="background: var(--blue)"></i>major third error</span>
+                    <span><i style="background: var(--line)"></i>5 cents: about where people notice</span>
+                </div>
+                <div class="slider-row">
+                    <span>2</span>
+                    <input type="range" id="edo-slider" min="2" max="53" value="12" aria-label="Number of equal steps per octave">
+                    <span>53</span>
+                </div>
+                <canvas id="edo-ruler" style="height: 86px" aria-label="The octave split into N equal steps, with the pure fifth and pure third marked"></canvas>
+                <div class="controls">
+                    <button class="btn" id="edo-scale" type="button">Play the N-step scale</button>
+                    <button class="btn" id="edo-fifth" type="button">Pure fifth, then this one</button>
+                    <button class="btn" id="edo-third" type="button">Pure third, then this one</button>
+                    <button class="btn" id="edo-chord" type="button">Major chord in N steps</button>
+                </div>
+                <p class="readout" id="edo-readout" aria-live="polite"></p>
+            </div>
+
+            <p>Twelve is the smallest number of equal steps whose fifth is within 2 cents of pure. Its major third is 14 cents sharp, which is the price. Nineteen and 31 steps give up a little on the fifth for a much better third, and 53 gets both almost exactly right. People have built instruments for all three, but they need a lot more keys. Notice the fifth bars dip at 5 and 7 as well: the pentatonic and diatonic counts again.</p>
+            <p>Twelve isn't the only answer people have settled on. Javanese gamelan uses five- and seven-note scales that aren't built from pure fifths, and Arabic and Turkish music use intervals that fall between the piano's keys. But wherever an instrument has to play pure-sounding fifths in many keys, twelve is the smallest count that works.</p>
+            <div class="aside"><p>For the mathematically inclined: we want a fraction k/N close to log₂(3/2) = 0.58496… Its best approximations (the convergents of its continued fraction) are 1/2, 3/5, 7/12, 24/41 and 31/53. There's the 5, and there's the 12.</p></div>
+        </section>
+
+        <!-- ============================== PART 7 ============================== -->
+        <section class="part" id="temperament">
+            <p class="part-num">Part 7</p>
+            <h2>The compromise: equal temperament</h2>
+            <p>Twelve pure fifths overshoot seven octaves by the comma, so something has to give. Tuners argued for centuries about where to hide it. Here are three answers, all on one keyboard:</p>
+            <div class="tunings">
+                <div><b>Pythagorean</b>Eleven pure 3:2 fifths, with the whole comma dumped on the twelfth. That one, A<span class="acc">♭</span> to E<span class="acc">♭</span> here, is so sour it's called the <em>wolf fifth</em>. Most major thirds come out 22 cents wide.</div>
+                <div><b>Just intonation (in C)</b>Pure 3:2 fifths and pure 5:4 thirds, chosen so that C, F and G major are perfectly in tune. Other chords pay for it: D minor, all white keys, has a fifth 22 cents flat.</div>
+                <div><b>Equal temperament</b>Every semitone is exactly <span class="math">2^(1/12) ≈ 1.05946</span> times the last. Every fifth is 2 cents flat and every major third 14 cents sharp, but every key is equally good. Pianos settled on it during the 1800s.</div>
+            </div>
+
+            <div class="bench">
+                <div class="controls">
+                    <div class="tuning-pick" role="radiogroup" aria-label="Tuning">
+                        <label><input type="radio" name="tuning" value="equal" checked>Equal</label>
+                        <label><input type="radio" name="tuning" value="just">Just (in C)</label>
+                        <label><input type="radio" name="tuning" value="pythagorean">Pythagorean</label>
+                    </div>
+                </div>
+                <div class="controls" id="chord-buttons"></div>
+                <div class="keyboard" id="big-keys" aria-label="Piano keyboard, C3 to E5. Click keys or type on your computer keyboard."></div>
+                <p class="readout" id="key-readout" aria-live="polite">Click the keys, or type: bottom row <kbd>Z S X D C V…</kbd> from C3, top row <kbd>Q 2 W 3 E R…</kbd> from C4.</p>
+                <div class="chord-report" id="chord-report" aria-live="polite"></div>
+            </div>
+            <p>Try D minor, D major and E major in just intonation, and A<span class="acc">♭</span> major in Pythagorean, then switch to equal and play them again. Equal temperament makes every interval except the octave slightly impure, by the same amount in every key. That's what lets a piano play in any key without retuning, and lets a guitar and a piano play together.</p>
+        </section>
+
+        <!-- ============================== RECAP ============================== -->
+        <section class="part" id="recap">
+            <p class="part-num">Recap</p>
+            <h2>The whole story in four steps</h2>
+            <ol class="recap">
+                <li><div>Real sounds contain <strong>harmonics</strong>: frequencies at 1×, 2×, 3×, 4× … the note you hear.</div></li>
+                <li><div><strong>Doubling</strong> the frequency lines up every harmonic, so 2:1 sounds like the same note. That's the <strong>octave</strong>, and it's why note names repeat.</div></li>
+                <li><div>The next simplest ratio, the <strong>fifth</strong> (3:2), stacked up and folded back into the octave, gives 5, then 7, then 12 notes: pentatonic, diatonic and chromatic scales.</div></li>
+                <li><div>Twelve fifths <strong>almost</strong> equal seven octaves. Spread the small mismatch evenly over all twelve steps and you get <strong>equal temperament</strong>, the tuning of the modern piano.</div></li>
+            </ol>
+            <div class="controls">
+                <button class="btn primary" id="finale" type="button">Play the story: octave, fifth, pentatonic, major scale, chord</button>
+            </div>
+        </section>
+
+        <footer>
+            <span>Drawn by Colm Ryan · with LLM help</span>
+            <span>All sound is generated in your browser</span>
+        </footer>
+    </div>
+
+    <script>
+    'use strict';
+
+    // =====================================================================
+    // Small helpers
+    // =====================================================================
+    const $ = (selector, root = document) => root.querySelector(selector);
+    const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+    const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+    const centsOf = ratio => 1200 * Math.log2(ratio);
+    const mod = (a, n) => ((a % n) + n) % n;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const nowSeconds = () => performance.now() / 1000;
+    const easeInOut = x => x < 0.5 ? 2 * x * x : 1 - (-2 * x + 2) ** 2 / 2;
+
+    const NOTE_NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
+    const C4 = 440 * 2 ** (-9 / 12);   // 261.63 Hz, the reference C for Parts 5 to 7
+
+    /** Nearest equal-tempered note to a frequency, e.g. {name: 'A3', cents: -2.1}. */
+    function nearestNote(freq) {
+        const midi = 69 + 12 * Math.log2(freq / 440);
+        const n = Math.round(midi);
+        return { name: NOTE_NAMES[mod(n, 12)] + (Math.floor(n / 12) - 1), cents: 100 * (midi - n), pc: mod(n, 12) };
+    }
+
+    const signed = (x, digits = 1) => (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(digits);
+
+    function setPressed(button, on) { button.setAttribute('aria-pressed', on ? 'true' : 'false'); }
+
+    // Colours come from the CSS tokens so canvases follow light and dark mode.
+    let palette = {};
+    function readPalette() {
+        const style = getComputedStyle(document.documentElement);
+        const get = name => style.getPropertyValue(name).trim();
+        palette = {
+            ink: get('--ink'), soft: get('--ink-soft'), line: get('--line'), faint: get('--line-faint'),
+            copper: get('--copper'), blue: get('--blue'), good: get('--good'), clash: get('--clash'),
+            surface: get('--surface'), well: get('--well'), paper: get('--paper'),
+            mono: get('--mono'), serif: get('--serif'),
+        };
+    }
+    readPalette();
+
+    // =====================================================================
+    // Timbres. The same harmonic amplitudes drive the synth, the pictures
+    // and the roughness model, so what you see is what you hear.
+    // =====================================================================
+    const TIMBRES = {
+        pure: [1],
+        rich: [1, 0.62, 0.45, 0.34, 0.27, 0.22, 0.18, 0.15],          // soft, string-like
+        horn: [0.7, 1, 0.8, 0.62, 0.48, 0.36, 0.27, 0.2, 0.15, 0.11],   // brassy, for the bugle
+    };
+
+    // =====================================================================
+    // Sound engine (Web Audio). Short notes fire and forget; "voices" are
+    // sustained drones that sliders can retune live.
+    // =====================================================================
+    const sound = (() => {
+        let ctx = null;
+        let master = null;
+        let volume = 0.7;
+        const waves = new Map();
+        const voices = new Set();
+        const scheduled = new Set();   // oscillators of queued notes, so "Stop" can cancel melodies
+
+        function context() {
+            if (!ctx) {
+                const AudioCtor = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtor) {
+                    $('#audio-warning').classList.add('show');
+                    return null;
+                }
+                ctx = new AudioCtor();
+                const compressor = ctx.createDynamicsCompressor();
+                compressor.threshold.value = -16;
+                compressor.knee.value = 10;
+                compressor.ratio.value = 6;
+                master = ctx.createGain();
+                master.gain.value = volume * volume;
+                master.connect(compressor).connect(ctx.destination);
+            }
+            if (ctx.state === 'suspended') ctx.resume();
+            return ctx;
+        }
+
+        function periodicWave(name) {
+            if (!waves.has(name)) {
+                const amps = TIMBRES[name];
+                const real = new Float32Array(amps.length + 1);
+                const imag = new Float32Array(amps.length + 1);
+                amps.forEach((a, i) => { imag[i + 1] = a; });
+                waves.set(name, ctx.createPeriodicWave(real, imag));
+            }
+            return waves.get(name);
+        }
+
+        function oscillator(freq, timbre) {
+            const osc = ctx.createOscillator();
+            if (timbre === 'pure') osc.type = 'sine';
+            else osc.setPeriodicWave(periodicWave(timbre));
+            osc.frequency.value = freq;
+            return osc;
+        }
+
+        /** One plucked-and-held note. delay and dur in seconds. */
+        function note(freq, { dur = 0.9, delay = 0, timbre = 'rich', level = 0.22 } = {}) {
+            const c = context();
+            if (!c || !(freq > 0)) return;
+            const t0 = c.currentTime + 0.03 + delay;
+            const osc = oscillator(freq, timbre);
+            const gain = c.createGain();
+            gain.gain.setValueAtTime(0, t0);
+            gain.gain.linearRampToValueAtTime(level, t0 + 0.012);
+            gain.gain.setTargetAtTime(level * 0.6, t0 + 0.012, 0.3);
+            gain.gain.setTargetAtTime(0, t0 + dur, 0.08);
+            osc.connect(gain).connect(master);
+            osc.start(t0);
+            osc.stop(t0 + dur + 0.6);
+            const entry = { osc, gain };
+            scheduled.add(entry);
+            osc.onended = () => scheduled.delete(entry);
+        }
+
+        /** Several notes at once, quieter each so chords don't get louder than single notes. */
+        function chord(freqs, opts = {}) {
+            const level = (opts.level ?? 0.22) * 1.3 / Math.sqrt(freqs.length);
+            freqs.forEach(f => note(f, { ...opts, level }));
+        }
+
+        /** A sustained tone. Returns {setFreq, setTimbre, stop}, or null without audio. */
+        function voice(freq, { timbre = 'rich', level = 0.17 } = {}) {
+            const c = context();
+            if (!c) return null;
+            const t = c.currentTime;
+            const osc = oscillator(freq, timbre);
+            const gain = c.createGain();
+            gain.gain.setValueAtTime(0, t);
+            gain.gain.linearRampToValueAtTime(level, t + 0.06);
+            osc.connect(gain).connect(master);
+            osc.start(t);
+            const handle = {
+                setFreq(f) { osc.frequency.setTargetAtTime(f, c.currentTime, 0.012); },
+                setTimbre(name) {
+                    if (name === 'pure') osc.type = 'sine';
+                    else osc.setPeriodicWave(periodicWave(name));
+                },
+                stop() {
+                    if (!voices.has(handle)) return;
+                    voices.delete(handle);
+                    const now = c.currentTime;
+                    gain.gain.cancelScheduledValues(now);
+                    gain.gain.setValueAtTime(gain.gain.value, now);
+                    gain.gain.setTargetAtTime(0, now, 0.04);
+                    osc.stop(now + 0.4);
+                    updateSoundDot();
+                },
+            };
+            voices.add(handle);
+            updateSoundDot();
+            return handle;
+        }
+
+        /** Cancel every queued and ringing note (drones are stopped by their owners). */
+        function silenceNotes() {
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            for (const { osc, gain } of scheduled) {
+                gain.gain.cancelScheduledValues(now);
+                gain.gain.setValueAtTime(0, now);
+                try { osc.stop(now + 0.02); } catch { /* already stopped */ }
+            }
+            scheduled.clear();
+        }
+
+        function setVolume(v) {
+            volume = v;
+            if (master) master.gain.setTargetAtTime(v * v, ctx.currentTime, 0.03);
+        }
+
+        const hasVoices = () => voices.size > 0;
+        const time = () => (ctx ? ctx.currentTime : 0);
+
+        return { note, chord, voice, silenceNotes, setVolume, hasVoices, time };
+    })();
+
+    function updateSoundDot() {
+        $('#sound-dot').classList.toggle('on', sound.hasVoices());
+    }
+
+    // Only one drone plays at a time: starting one in a part stops another part's.
+    let droneOwner = null;
+    function claimDrone(owner) {
+        if (droneOwner && droneOwner !== owner) droneOwner.stop();
+        droneOwner = owner;
+    }
+    function releaseDrone(owner) {
+        if (droneOwner === owner) droneOwner = null;
+    }
+    function stopEverything() {
+        if (droneOwner) droneOwner.stop();
+        droneOwner = null;
+        sound.silenceNotes();
+        timers.forEach(clearTimeout);
+        timers.clear();
+    }
+
+    // Visual events that follow a melody (lighting keys etc.) use timers we can cancel.
+    const timers = new Set();
+    function later(ms, fn) {
+        const id = setTimeout(() => { timers.delete(id); fn(); }, ms);
+        timers.add(id);
+    }
+
+    $('#stop-all').addEventListener('click', stopEverything);
+    $('#volume').addEventListener('input', e => sound.setVolume(e.target.value / 100));
+    document.addEventListener('visibilitychange', () => { if (document.hidden) stopEverything(); });
+
+    // =====================================================================
+    // Roughness model (Sethares' fit to Plomp & Levelt's data).
+    // Two pure partials a little apart beat and sound rough; the roughness
+    // peaks at about a quarter of a critical band and fades further apart.
+    // =====================================================================
+    const PEAK_PAIR_ROUGHNESS = 0.18;   // max of exp(-3.51x) - exp(-5.75x), at x ≈ 0.22
+
+    function pairRoughness(f1, a1, f2, a2) {
+        const low = Math.min(f1, f2);
+        const s = 0.24 / (0.0207 * low + 18.96);   // shrinks the scale for higher partials
+        const x = s * Math.abs(f2 - f1);
+        return Math.min(a1, a2) * (Math.exp(-3.51 * x) - Math.exp(-5.75 * x));
+    }
+
+    /** Roughness of several notes sounding together, summing every pair of partials across notes. */
+    function chordRoughness(freqs, amps) {
+        let total = 0;
+        for (let i = 0; i < freqs.length; i++) {
+            for (let j = i + 1; j < freqs.length; j++) {
+                for (let h1 = 0; h1 < amps.length; h1++) {
+                    for (let h2 = 0; h2 < amps.length; h2++) {
+                        total += pairRoughness(freqs[i] * (h1 + 1), amps[h1], freqs[j] * (h2 + 1), amps[h2]);
+                    }
+                }
+            }
+        }
+        return total;
+    }
+
+    // =====================================================================
+    // Canvas plumbing: crisp on hi-DPI, redrawn on resize, and an animation
+    // loop that only touches canvases that are on screen.
+    // =====================================================================
+    const canvases = [];
+    function makeCanvas(element, draw, { animated = false } = {}) {
+        const entry = { element, ctx: element.getContext('2d'), w: 0, h: 0, draw, animated, visible: true };
+        entry.redraw = (t = nowSeconds()) => {
+            if (!entry.w) return;
+            entry.ctx.clearRect(0, 0, entry.w, entry.h);
+            entry.draw(entry, reducedMotion ? 0 : t);
+        };
+        const resize = () => {
+            const rect = element.getBoundingClientRect();
+            const dpr = window.devicePixelRatio || 1;
+            entry.w = rect.width;
+            entry.h = rect.height;
+            element.width = Math.max(1, Math.round(rect.width * dpr));
+            element.height = Math.max(1, Math.round(rect.height * dpr));
+            entry.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            entry.redraw();
+        };
+        new ResizeObserver(resize).observe(element);
+        canvases.push(entry);
+        return entry;
+    }
+
+    const visibilityWatcher = new IntersectionObserver(items => {
+        for (const item of items) {
+            const entry = canvases.find(c => c.element === item.target);
+            if (entry) entry.visible = item.isIntersecting;
+        }
+    });
+
+    function startAnimationLoop() {
+        canvases.filter(c => c.animated).forEach(c => visibilityWatcher.observe(c.element));
+        const frame = ms => {
+            for (const c of canvases) if (c.animated && c.visible) c.redraw(ms / 1000);
+            requestAnimationFrame(frame);
+        };
+        requestAnimationFrame(frame);
+    }
+
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+        readPalette();
+        canvases.forEach(c => c.redraw());
+    });
+
+    function font(size, family = 'mono', weight = 400) {
+        return `${weight} ${size}px ${palette[family] || 'monospace'}`;
+    }
+
+    /** A wave shape (one cycle, peak-normalised) sampled from harmonic amplitudes. */
+    function buildShape(amps, size = 1024) {
+        const table = new Float32Array(size);
+        let peak = 0;
+        for (let i = 0; i < size; i++) {
+            let s = 0;
+            amps.forEach((a, k) => { s += a * Math.sin(2 * Math.PI * (k + 1) * i / size); });
+            table[i] = s;
+            peak = Math.max(peak, Math.abs(s));
+        }
+        return table.map(v => v / peak);
+    }
+    const SHAPES = { rich: buildShape(TIMBRES.rich), pure: buildShape([1]) };
+    function shapeAt(table, cycles) {
+        const frac = cycles - Math.floor(cycles);
+        return table[Math.floor(frac * table.length) % table.length];
+    }
+
+    /**
+     * Harmonics of two notes on one linear frequency axis: lower note's bars up (blue),
+     * upper note's bars down (copper). Exact coincidences get a green link, near misses
+     * a red burst sized by how rough that pair is.
+     */
+    function drawHarmonicLadders(e, f1, f2, amps, fmax) {
+        const { ctx, w, h } = e;
+        const left = 74, right = w - 12;
+        const xOf = f => left + (f / fmax) * (right - left);
+        const mid = h / 2;
+        const gap = 10;
+        const barMax = mid - gap - 28;   // leaves room for harmonic numbers and the Hz labels
+        const partials = (f0, color) => amps
+            .map((a, i) => ({ f: f0 * (i + 1), a: a / Math.max(...amps), raw: a, n: i + 1, color }))
+            .filter(p => p.f <= fmax);
+        const lower = partials(f1, palette.blue);
+        const upper = partials(f2, palette.copper);
+
+        // centre axis with frequency ticks
+        ctx.strokeStyle = palette.faint;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(left, mid);
+        ctx.lineTo(right, mid);
+        ctx.stroke();
+        ctx.fillStyle = palette.soft;
+        ctx.font = font(9);
+        ctx.textAlign = 'center';
+        for (let f = 500; f < fmax; f += 500) {
+            const x = xOf(f);
+            ctx.fillRect(x - 0.5, mid - 3, 1, 6);
+            ctx.fillText(`${f} Hz`, x, h - 3);
+        }
+
+        // matches and clashes between the two rows
+        for (const p of lower) {
+            for (const q of upper) {
+                const apart = Math.abs(centsOf(q.f / p.f));
+                if (apart < 3) {
+                    ctx.strokeStyle = palette.good;
+                    ctx.lineWidth = 2.5;
+                    ctx.beginPath();
+                    ctx.moveTo(xOf(p.f), mid - gap);
+                    ctx.lineTo(xOf(q.f), mid + gap);
+                    ctx.stroke();
+                    ctx.fillStyle = palette.good;
+                    ctx.beginPath();
+                    ctx.arc(xOf(p.f), mid, 4, 0, Math.PI * 2);
+                    ctx.fill();
+                    continue;
+                }
+                const strength = pairRoughness(p.f, p.raw, q.f, q.raw) / PEAK_PAIR_ROUGHNESS;
+                if (strength > 0.15) drawBurst(ctx, (xOf(p.f) + xOf(q.f)) / 2, mid, 4 + 10 * Math.min(1, strength), palette.clash, Math.min(1, 0.35 + strength));
+            }
+        }
+
+        // bars
+        const drawBar = (p, up) => {
+            const x = xOf(p.f);
+            const len = p.a * barMax;
+            ctx.fillStyle = p.color;
+            if (up) ctx.fillRect(x - 2.5, mid - gap - len, 5, len);
+            else ctx.fillRect(x - 2.5, mid + gap, 5, len);
+        };
+        lower.forEach(p => drawBar(p, true));
+        upper.forEach(p => drawBar(p, false));
+
+        // harmonic numbers, when there is room
+        ctx.font = font(9);
+        ctx.textAlign = 'center';
+        const spacing1 = xOf(f1) - xOf(0);
+        const spacing2 = xOf(f2) - xOf(0);
+        if (spacing1 > 16) {
+            ctx.fillStyle = palette.blue;
+            lower.forEach(p => ctx.fillText(`${p.n}×`, xOf(p.f), mid - gap - p.a * barMax - 4));
+        }
+        if (spacing2 > 16) {
+            ctx.fillStyle = palette.copper;
+            upper.forEach(p => ctx.fillText(`${p.n}×`, xOf(p.f), mid + gap + p.a * barMax + 11));
+        }
+
+        // row labels
+        ctx.textAlign = 'left';
+        ctx.font = font(11, 'mono', 500);
+        ctx.fillStyle = palette.blue;
+        ctx.fillText(`${f1.toFixed(0)} Hz`, 4, mid - gap - 8);
+        ctx.fillStyle = palette.copper;
+        ctx.fillText(`${f2.toFixed(1)} Hz`, 4, mid + gap + 16);
+    }
+
+    function drawBurst(ctx, x, y, radius, color, alpha) {
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        const spikes = 8;
+        for (let i = 0; i <= spikes * 2; i++) {
+            const r = i % 2 === 0 ? radius : radius * 0.45;
+            const a = (i / (spikes * 2)) * Math.PI * 2;
+            const px = x + r * Math.cos(a), py = y + r * Math.sin(a);
+            if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+        ctx.restore();
+    }
+
+    // =====================================================================
+    // Hero star: twelve fifths drawn as a {12/7} star. Click to hear them.
+    // =====================================================================
+    (() => {
+        const points = [];
+        for (let i = 0; i <= 12; i++) {
+            const a = -Math.PI / 2 + (2 * Math.PI * (i * 7 % 12)) / 12;
+            points.push(`${(110 + 96 * Math.cos(a)).toFixed(1)},${(110 + 96 * Math.sin(a)).toFixed(1)}`);
+        }
+        $('#hero-star-poly').setAttribute('points', points.join(' '));
+        $('#hero-star').addEventListener('click', () => {
+            // circle of fifths in equal temperament, kept within one octave from C4
+            for (let i = 0; i <= 12; i++) {
+                sound.note(C4 * 2 ** (mod(i * 7, 12) / 12), { delay: i * 0.16, dur: 0.3, level: 0.18 });
+            }
+        });
+    })();
+
+    // =====================================================================
+    // Part 1: tone generator and the two ladders
+    // =====================================================================
+    const pitch = { freq: 220, voice: null };
+    const pitchSlider = $('#pitch-slider');
+    const pitchPlay = $('#pitch-play');
+    const sliderToFreq = v => 55 * 2 ** (v / 200);    // 0..1000 → 55..1760 Hz, five octaves
+    const freqToSlider = f => Math.round(200 * Math.log2(f / 55));
+
+    const pitchOwner = {
+        stop() {
+            pitch.voice?.stop();
+            pitch.voice = null;
+            setPressed(pitchPlay, false);
+            releaseDrone(pitchOwner);
+        },
+    };
+
+    pitchPlay.addEventListener('click', () => {
+        if (pitch.voice) { pitchOwner.stop(); return; }
+        claimDrone(pitchOwner);
+        pitch.voice = sound.voice(pitch.freq);
+        setPressed(pitchPlay, !!pitch.voice);
+    });
+
+    function setPitch(freq) {
+        pitch.freq = freq;
+        pitch.voice?.setFreq(freq);
+        const note = nearestNote(freq);
+        $('#pitch-readout').innerHTML =
+            `<strong>${freq.toFixed(1)} Hz</strong> · shakes ${Math.round(freq)} times a second, one shake every ${(1000 / freq).toFixed(2)} ms · nearest piano note <strong>${note.name}</strong>`;
+        scope.redraw();
+    }
+
+    pitchSlider.addEventListener('input', () => setPitch(sliderToFreq(+pitchSlider.value)));
+    $$('[data-jump]').forEach(button => button.addEventListener('click', () => {
+        const f = +button.dataset.jump;
+        pitchSlider.value = freqToSlider(f);
+        setPitch(f);
+        if (!pitch.voice) sound.note(f, { dur: 0.8 });
+    }));
+
+    const scope = makeCanvas($('#scope'), (e, t) => {
+        const { ctx, w, h } = e;
+        const windowSeconds = 0.02;   // the canvas shows 20 ms of sound
+        const cycles = pitch.freq * windowSeconds;
+        const phase = pitch.voice ? t * 0.7 : 0;
+        const mid = h / 2 - 6;
+        const amp = h * 0.34;
+
+        ctx.strokeStyle = palette.faint;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(0, mid);
+        ctx.lineTo(w, mid);
+        ctx.stroke();
+
+        ctx.strokeStyle = palette.copper;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let px = 0; px <= w; px += 1) {
+            const y = mid - amp * shapeAt(SHAPES.rich, (px / w) * cycles + phase);
+            if (px === 0) ctx.moveTo(px, y); else ctx.lineTo(px, y);
+        }
+        ctx.stroke();
+
+        // bracket one full cycle so "one shake" is concrete
+        const cycleWidth = w / cycles;
+        ctx.fillStyle = palette.soft;
+        ctx.strokeStyle = palette.soft;
+        ctx.font = font(10);
+        if (cycleWidth > 40) {
+            const x0 = (mod(-phase, 1)) * cycleWidth;
+            const y = h - 12;
+            ctx.beginPath();
+            ctx.moveTo(x0, y - 4); ctx.lineTo(x0, y); ctx.lineTo(x0 + cycleWidth, y); ctx.lineTo(x0 + cycleWidth, y - 4);
+            ctx.stroke();
+            ctx.textAlign = 'center';
+            ctx.fillText(`one shake = ${(1000 / pitch.freq).toFixed(1)} ms`, clamp(x0 + cycleWidth / 2, 62, w - 62), h - 1);
+        }
+        ctx.textAlign = 'right';
+        ctx.fillText('20 ms of sound →', w - 4, 12);
+    }, { animated: true });
+
+    function playSequence(freqs, step, opts = {}) {
+        freqs.forEach((f, i) => sound.note(f, { delay: i * step, dur: step * 0.95, ...opts }));
+    }
+    $('#ladder-double').addEventListener('click', () => playSequence([110, 220, 440, 880], 0.55));
+    $('#ladder-add').addEventListener('click', () => playSequence([110, 330, 550, 770], 0.55));
+
+    // =====================================================================
+    // Part 2: the octave
+    // =====================================================================
+    const OCT_BASE = 220;
+    const octave = { ratio: 2, voices: null };
+    const octSlider = $('#oct-slider');
+    const octPlay = $('#oct-play');
+
+    const octOwner = {
+        stop() {
+            octave.voices?.forEach(v => v.stop());
+            octave.voices = null;
+            setPressed(octPlay, false);
+            releaseDrone(octOwner);
+        },
+    };
+    octPlay.addEventListener('click', () => {
+        if (octave.voices) { octOwner.stop(); return; }
+        claimDrone(octOwner);
+        const low = sound.voice(OCT_BASE, { level: 0.15 });
+        const high = sound.voice(OCT_BASE * octave.ratio, { level: 0.15 });
+        if (low && high) { octave.voices = [low, high]; setPressed(octPlay, true); }
+    });
+
+    function setOctaveRatio(r) {
+        octave.ratio = r;
+        octSlider.value = Math.round(r * 1000);
+        octave.voices?.[1].setFreq(OCT_BASE * r);
+        const upper = OCT_BASE * r;
+        const beats = Math.abs(upper - 2 * OCT_BASE);
+        const heard = beats <= 15
+            ? `so you hear about ${beats.toFixed(0)} wobbles (beats) a second`
+            : `${beats.toFixed(0)} beats a second, too fast to count: you hear them as roughness`;
+        $('#oct-readout').innerHTML = beats < 0.3
+            ? `Upper note <strong>${upper.toFixed(1)} Hz = 2 × 220 Hz</strong> · <span class="good">a perfect octave: every harmonic lines up</span>`
+            : `Upper note <strong>${upper.toFixed(1)} Hz = ${r.toFixed(3)} × 220 Hz</strong> · <span class="bad">off by ${beats.toFixed(1)} Hz from 440, ${heard}</span>`;
+        octLadder.redraw();
+        octWaves.redraw();
+    }
+    octSlider.addEventListener('input', () => setOctaveRatio(octSlider.value / 1000));
+    $$('[data-oct]').forEach(button => button.addEventListener('click', () => {
+        setOctaveRatio(+button.dataset.oct);
+        if (!octave.voices) sound.chord([OCT_BASE, OCT_BASE * octave.ratio], { dur: 1.6 });
+    }));
+    $('#oct-seq').addEventListener('click', () => {
+        const high = OCT_BASE * octave.ratio;
+        sound.note(OCT_BASE, { dur: 0.7 });
+        sound.note(high, { delay: 0.8, dur: 0.7 });
+        sound.chord([OCT_BASE, high], { delay: 1.6, dur: 1.8 });
+    });
+
+    // Strobe view: time runs in slow motion and the window jumps by whole cycles of the
+    // low note, so the low wave stands still and the high wave only moves if it is out of step.
+    const octWaves = makeCanvas($('#oct-waves'), (e, t) => {
+        const { ctx, w, h } = e;
+        const r = octave.ratio;
+        const cyclesShown = 3;
+        const left = 74, right = w - 8;
+        const plotW = right - left;
+        const drift = (r - Math.round(r)) * OCT_BASE * 0.03 * t;   // slow-motion phase slip, in cycles
+        const rows = [
+            { label: '220 Hz', color: palette.blue, y: h * 0.16, amp: h * 0.1, fn: x => Math.sin(2 * Math.PI * x) },
+            { label: `${(OCT_BASE * r).toFixed(1)} Hz`, color: palette.copper, y: h * 0.42, amp: h * 0.1, fn: x => Math.sin(2 * Math.PI * (r * x + drift)) },
+            { label: 'together', color: palette.ink, y: h * 0.76, amp: h * 0.11, fn: x => Math.sin(2 * Math.PI * x) + Math.sin(2 * Math.PI * (r * x + drift)), width: 2.4 },
+        ];
+
+        // dashed lines at each cycle of the low note
+        ctx.save();
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = palette.line;
+        ctx.lineWidth = 1;
+        for (let k = 0; k <= cyclesShown; k++) {
+            const x = left + (k / cyclesShown) * plotW;
+            ctx.beginPath();
+            ctx.moveTo(x, 6);
+            ctx.lineTo(x, h - 6);
+            ctx.stroke();
+        }
+        ctx.restore();
+
+        for (const row of rows) {
+            ctx.strokeStyle = row.color;
+            ctx.lineWidth = row.width || 1.8;
+            ctx.beginPath();
+            for (let px = 0; px <= plotW; px++) {
+                const x = (px / plotW) * cyclesShown;
+                const y = row.y - row.amp * row.fn(x);
+                if (px === 0) ctx.moveTo(left + px, y); else ctx.lineTo(left + px, y);
+            }
+            ctx.stroke();
+            ctx.fillStyle = row.color;
+            ctx.font = font(11, 'mono', 500);
+            ctx.textAlign = 'left';
+            ctx.fillText(row.label, 4, row.y + 4);
+        }
+    }, { animated: true });
+
+    const octLadder = makeCanvas($('#oct-ladder'), e => {
+        drawHarmonicLadders(e, OCT_BASE, OCT_BASE * octave.ratio, TIMBRES.rich, OCT_BASE * 8.6);
+    });
+
+    // =====================================================================
+    // Part 3: roughness curve and interval explorer
+    // =====================================================================
+    const IV_BASE = 220;
+    const IV_MIN = 1, IV_MAX = 2;
+    const interval = { ratio: 1.5, pure: false, voices: null, scrubbing: false };
+    const ivSlider = $('#iv-slider');
+    const ivPlay = $('#iv-play');
+    const ivPure = $('#iv-pure');
+
+    // Precompute both curves once: 600 samples between 1× and 2×.
+    const CURVE_SAMPLES = 600;
+    const curves = {};
+    for (const name of ['rich', 'pure']) {
+        const values = [];
+        for (let i = 0; i <= CURVE_SAMPLES; i++) {
+            const r = IV_MIN + (IV_MAX - IV_MIN) * i / CURVE_SAMPLES;
+            values.push(chordRoughness([IV_BASE, IV_BASE * r], TIMBRES[name]));
+        }
+        curves[name] = values;
+    }
+    const curveMax = Math.max(...curves.rich, ...curves.pure);
+
+    const NAMED_RATIOS = [
+        [1, 1, 'unison'], [16, 15, 'minor second'], [9, 8, 'whole tone'], [7, 6, 'septimal minor third'],
+        [6, 5, 'minor third'], [5, 4, 'major third'], [4, 3, 'perfect fourth'], [7, 5, 'septimal tritone'],
+        [3, 2, 'perfect fifth'], [8, 5, 'minor sixth'], [5, 3, 'major sixth'], [7, 4, 'harmonic seventh'],
+        [9, 5, 'minor seventh'], [15, 8, 'major seventh'], [2, 1, 'octave'],
+    ];
+    const CURVE_LABELS = [[6, 5], [5, 4], [4, 3], [3, 2], [8, 5], [5, 3], [7, 4], [2, 1]];
+
+    const curvePad = { left: 14, right: 14, top: 26, bottom: 22 };
+    const curveX = (e, r) => curvePad.left + (r - IV_MIN) / (IV_MAX - IV_MIN) * (e.w - curvePad.left - curvePad.right);
+    const curveRatioAt = (e, x) => clamp(IV_MIN + (x - curvePad.left) / (e.w - curvePad.left - curvePad.right) * (IV_MAX - IV_MIN), IV_MIN, IV_MAX);
+
+    const curve = makeCanvas($('#curve'), e => {
+        const { ctx, w, h } = e;
+        const values = curves[interval.pure ? 'pure' : 'rich'];
+        const plotH = h - curvePad.top - curvePad.bottom;
+        const yOf = v => curvePad.top + plotH * (1 - v / curveMax);
+        const xOfIndex = i => curveX(e, IV_MIN + (IV_MAX - IV_MIN) * i / CURVE_SAMPLES);
+
+        // filled curve
+        ctx.beginPath();
+        ctx.moveTo(xOfIndex(0), yOf(0));
+        values.forEach((v, i) => ctx.lineTo(xOfIndex(i), yOf(v)));
+        ctx.lineTo(xOfIndex(CURVE_SAMPLES), yOf(0));
+        ctx.closePath();
+        ctx.fillStyle = palette.faint;
+        ctx.fill();
+        ctx.beginPath();
+        values.forEach((v, i) => (i ? ctx.lineTo(xOfIndex(i), yOf(v)) : ctx.moveTo(xOfIndex(i), yOf(v))));
+        ctx.strokeStyle = palette.ink;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+
+        // axis words
+        ctx.fillStyle = palette.soft;
+        ctx.font = font(10);
+        ctx.textAlign = 'left';
+        ctx.fillText('rougher ↑', curvePad.left, 12);
+        ctx.textAlign = 'right';
+        ctx.fillText('ratio of the two notes →', w - curvePad.right, 12);
+
+        // valley labels, under the axis, with a dashed guide up to the curve
+        ctx.textAlign = 'center';
+        ctx.font = font(10, 'mono', 500);
+        for (const [p, q] of CURVE_LABELS) {
+            const r = p / q;
+            const idx = Math.round((r - IV_MIN) / (IV_MAX - IV_MIN) * CURVE_SAMPLES);
+            const x = curveX(e, r);
+            ctx.save();
+            ctx.setLineDash([2, 3]);
+            ctx.strokeStyle = palette.good;
+            ctx.globalAlpha = 0.6;
+            ctx.beginPath();
+            ctx.moveTo(x, yOf(values[idx]) + 3);
+            ctx.lineTo(x, h - curvePad.bottom + 2);
+            ctx.stroke();
+            ctx.restore();
+            ctx.fillStyle = palette.good;
+            ctx.fillText(`${p}:${q}`, clamp(x, 16, w - 16), h - 6);
+        }
+
+        // current ratio marker
+        const x = curveX(e, interval.ratio);
+        const idx = Math.round((interval.ratio - IV_MIN) / (IV_MAX - IV_MIN) * CURVE_SAMPLES);
+        ctx.strokeStyle = palette.copper;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(x, curvePad.top - 10);
+        ctx.lineTo(x, h - curvePad.bottom);
+        ctx.stroke();
+        ctx.fillStyle = palette.copper;
+        ctx.beginPath();
+        ctx.arc(x, yOf(values[idx]), 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.textAlign = x > w - 70 ? 'right' : 'left';
+        ctx.font = font(11, 'mono', 500);
+        ctx.fillText(`${interval.ratio.toFixed(3)}×`, x + (x > w - 70 ? -8 : 8), curvePad.top - 2);
+    });
+
+    const ivLadder = makeCanvas($('#iv-ladder'), e => {
+        drawHarmonicLadders(e, IV_BASE, IV_BASE * interval.ratio, interval.pure ? TIMBRES.pure : TIMBRES.rich, IV_BASE * 8.6);
+    });
+
+    function describeRatio(r) {
+        let best = null;
+        for (const [p, q, name] of NAMED_RATIOS) {
+            const off = centsOf(r / (p / q));
+            if (!best || Math.abs(off) < Math.abs(best.off)) best = { p, q, name, off };
+        }
+        return Math.abs(best.off) <= 12 ? best : null;
+    }
+
+    function setIntervalRatio(r) {
+        interval.ratio = clamp(r, IV_MIN, IV_MAX);
+        ivSlider.value = Math.round(interval.ratio * 1000);
+        interval.voices?.[1].setFreq(IV_BASE * interval.ratio);
+        const near = describeRatio(interval.ratio);
+        const cents = centsOf(interval.ratio);
+        let text = `<strong>${interval.ratio.toFixed(3)}×</strong> (${(IV_BASE * interval.ratio).toFixed(1)} Hz, ${cents.toFixed(0)} cents above 220 Hz) · `;
+        if (near && Math.abs(near.off) < 1) text += `<span class="good">exactly ${near.p}:${near.q}, the ${near.name}</span>`;
+        else if (near) text += `<span class="meh">close to ${near.p}:${near.q}, the ${near.name} (${signed(near.off)} cents)</span>`;
+        else text += '<span class="bad">no simple ratio nearby</span>';
+        $('#iv-readout').innerHTML = text;
+        curve.redraw();
+        ivLadder.redraw();
+    }
+
+    const ivOwner = {
+        stop() {
+            interval.voices?.forEach(v => v.stop());
+            interval.voices = null;
+            interval.scrubbing = false;
+            setPressed(ivPlay, false);
+            releaseDrone(ivOwner);
+        },
+    };
+    function startIntervalVoices() {
+        claimDrone(ivOwner);
+        const timbre = interval.pure ? 'pure' : 'rich';
+        const low = sound.voice(IV_BASE, { timbre, level: 0.15 });
+        const high = sound.voice(IV_BASE * interval.ratio, { timbre, level: 0.15 });
+        if (low && high) interval.voices = [low, high];
+        return !!interval.voices;
+    }
+    ivPlay.addEventListener('click', () => {
+        if (interval.voices && !interval.scrubbing) { ivOwner.stop(); return; }
+        interval.scrubbing = false;
+        if (!interval.voices) startIntervalVoices();
+        setPressed(ivPlay, !!interval.voices);
+    });
+    ivPure.addEventListener('click', () => {
+        interval.pure = !interval.pure;
+        setPressed(ivPure, interval.pure);
+        interval.voices?.forEach(v => v.setTimbre(interval.pure ? 'pure' : 'rich'));
+        setIntervalRatio(interval.ratio);
+    });
+    ivSlider.addEventListener('input', () => setIntervalRatio(ivSlider.value / 1000));
+    $$('[data-iv]').forEach(button => button.addEventListener('click', () => {
+        setIntervalRatio(+button.dataset.iv);
+        if (!interval.voices) sound.chord([IV_BASE, IV_BASE * interval.ratio], { dur: 1.5, timbre: interval.pure ? 'pure' : 'rich' });
+    }));
+
+    // Drag on the curve to scrub; if nothing is playing, play while the pointer is down.
+    const curveEl = $('#curve');
+    curveEl.addEventListener('pointerdown', ev => {
+        curveEl.setPointerCapture(ev.pointerId);
+        setIntervalRatio(curveRatioAt(curve, ev.offsetX));
+        if (!interval.voices && startIntervalVoices()) interval.scrubbing = true;
+    });
+    curveEl.addEventListener('pointermove', ev => {
+        if (curveEl.hasPointerCapture(ev.pointerId)) setIntervalRatio(curveRatioAt(curve, ev.offsetX));
+    });
+    const endScrub = () => { if (interval.scrubbing) ivOwner.stop(); };
+    curveEl.addEventListener('pointerup', endScrub);
+    curveEl.addEventListener('pointercancel', endScrub);
+
+    // =====================================================================
+    // Part 4: the harmonic series of C3
+    // =====================================================================
+    const H_BASE = C4 / 2;   // C3, 130.8 Hz
+    const stringState = { mode: 1, struck: -100 };
+
+    /** Harmonic n of C: its nearest note name and how far off a piano key it is. */
+    function harmonicInfo(n) {
+        const cents = mod(centsOf(n), 1200);
+        const step = Math.round(cents / 100);
+        return { name: NOTE_NAMES[mod(step, 12)], off: cents - 100 * step };
+    }
+
+    const harmonicButtons = new Map();
+    (() => {
+        const rows = $('#hrows');
+        for (let octaveRow = 0; octaveRow < 4; octaveRow++) {
+            const first = 2 ** octaveRow;
+            const row = document.createElement('div');
+            row.className = 'hrow';
+            row.innerHTML = `<div class="hrow-label"><b>Octave ${octaveRow + 1}</b><br>${first === 1 ? '×1' : `×${first} to ×${2 * first - 1}`}</div><div class="htrack"></div>`;
+            const track = $('.htrack', row);
+            const last = octaveRow === 3 ? 16 : 2 * first - 1;   // the last row also shows 16, at its right edge
+            for (let n = first; n <= last; n++) {
+                const info = harmonicInfo(n);
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'hbtn' + (Math.abs(info.off) > 25 ? ' off' : '');
+                button.textContent = n;
+                button.dataset.name = info.name;
+                button.style.left = `${100 * Math.log2(n / first)}%`;
+                button.setAttribute('aria-label', `Harmonic ${n}, ${info.name}`);
+                button.addEventListener('click', () => playHarmonic(n));
+                track.appendChild(button);
+                harmonicButtons.set(n, button);
+            }
+            rows.appendChild(row);
+        }
+    })();
+
+    function flashHarmonic(n, ms = 380) {
+        const button = harmonicButtons.get(n);
+        if (!button) return;
+        button.classList.add('ring');
+        setTimeout(() => button.classList.remove('ring'), ms);
+    }
+
+    function showHarmonic(n) {
+        stringState.mode = n;
+        stringState.struck = nowSeconds();
+        flashHarmonic(n);
+        const info = harmonicInfo(n);
+        const freq = H_BASE * n;
+        const tune = Math.abs(info.off) < 3 ? 'right on a piano key'
+            : `${Math.abs(info.off).toFixed(0)} cents ${info.off > 0 ? 'sharper' : 'flatter'} than the piano's ${info.name}`;
+        $('#h-readout').innerHTML = `Harmonic <strong>${n}</strong> · ${n} × 130.8 Hz = <strong>${freq.toFixed(1)} Hz</strong> · ${info.name}, ${tune}`;
+    }
+
+    function playHarmonic(n, opts = {}) {
+        sound.note(H_BASE * n, { timbre: 'horn', dur: 1.1, ...opts });
+        showHarmonic(n);
+    }
+
+    /** Play harmonics as a tune: steps are [harmonic, beats] pairs. */
+    function playHarmonicTune(steps, beat) {
+        let at = 0;
+        for (const [n, beats] of steps) {
+            const delay = at;
+            sound.note(H_BASE * n, { timbre: 'horn', delay, dur: beats * beat * 0.9 });
+            later(delay * 1000 + 30, () => showHarmonic(n));
+            at += beats * beat;
+        }
+    }
+
+    $('#h-climb').addEventListener('click', () => playHarmonicTune(Array.from({ length: 16 }, (_, i) => [i + 1, 1]), 0.3));
+    $('#h-bugle').addEventListener('click', () => playHarmonicTune(
+        [[3, 1], [4, 1], [5, 1], [6, 2], [5, 1], [6, 1], [8, 3], [6, 1], [5, 1], [4, 1], [3, 2], [4, 4]], 0.19));
+    $('#h-scale').addEventListener('click', () => playHarmonicTune(Array.from({ length: 9 }, (_, i) => [i + 8, 1]), 0.36));
+    $('#h-chord').addEventListener('click', () => {
+        sound.chord([4, 5, 6].map(n => H_BASE * n), { timbre: 'horn', dur: 2.2 });
+        [4, 5, 6].forEach(n => flashHarmonic(n, 1200));
+        stringState.mode = 'chord';
+        stringState.struck = nowSeconds();
+        $('#h-readout').innerHTML = 'Harmonics <strong>4 : 5 : 6</strong> = C, E, G: <strong>a major chord</strong>, straight out of the series';
+    });
+    $$('[data-fold]').forEach(button => button.addEventListener('click', () => {
+        const ratios = button.dataset.fold === 'chord' ? [1, 1.25, 1.5] : [1, +button.dataset.fold];
+        sound.chord(ratios.map(r => C4 * r), { dur: 1.6 });
+    }));
+
+    // A string vibrating in the played mode (or modes 4, 5, 6 for the chord).
+    const stringCanvas = makeCanvas($('#string'), (e, t) => {
+        const { ctx, w, h } = e;
+        const left = 30, right = w - 30, mid = h / 2;
+        const since = t - stringState.struck;
+        const energy = reducedMotion ? 0.7 : 0.18 + 0.82 * Math.exp(-Math.max(0, since) * 1.1);
+        const swing = reducedMotion ? 1 : Math.cos(2 * Math.PI * 1.7 * t);
+        const modes = stringState.mode === 'chord' ? [4, 5, 6] : [stringState.mode];
+        const amplitude = h * 0.36 * energy / modes.length;
+
+        // pegs
+        ctx.fillStyle = palette.ink;
+        ctx.fillRect(left - 6, mid - 18, 5, 36);
+        ctx.fillRect(right + 1, mid - 18, 5, 36);
+
+        ctx.strokeStyle = palette.copper;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        for (let px = 0; px <= right - left; px++) {
+            const x = px / (right - left);
+            let y = 0;
+            for (const m of modes) y += Math.sin(m * Math.PI * x) * (modes.length > 1 ? Math.cos(2 * Math.PI * 1.7 * t * m / 5) : swing);
+            const py = mid - amplitude * y;
+            if (px === 0) ctx.moveTo(left + px, py); else ctx.lineTo(left + px, py);
+        }
+        ctx.stroke();
+
+        // nodes: the points that never move
+        if (modes.length === 1) {
+            const m = modes[0];
+            ctx.fillStyle = palette.ink;
+            for (let k = 1; k < m; k++) {
+                ctx.beginPath();
+                ctx.arc(left + (k / m) * (right - left), mid, 2.6, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+        ctx.fillStyle = palette.soft;
+        ctx.font = font(10);
+        ctx.textAlign = 'left';
+        ctx.fillText(stringState.mode === 'chord'
+            ? 'harmonics 4, 5 and 6 at once'
+            : stringState.mode === 1 ? 'harmonic 1: the whole string swings' : `harmonic ${stringState.mode}: the string swings in ${stringState.mode} equal parts`, left, h - 6);
+    }, { animated: true });
+
+    // =====================================================================
+    // Part 5: stacking fifths
+    // =====================================================================
+    // The chain starts on F so that notes 1–7 are the white keys and 8–12 the black keys.
+    const CHAIN = (() => {
+        const names = ['F', 'C', 'G', 'D', 'A', 'E', 'B', 'F♯', 'C♯', 'G♯', 'D♯', 'A♯', 'E♯'];
+        const keys = [5, 0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5];   // piano key (semitones above C)
+        const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+        const chain = [];
+        let num = 4, den = 3;   // F is 4/3 above C
+        for (let i = 0; i < names.length; i++) {
+            let folded = false;
+            if (i > 0) {
+                num *= 3;
+                den *= 2;
+                while (num >= 2 * den) { den *= 2; folded = true; }
+                const g = gcd(num, den);
+                num /= g;
+                den /= g;
+            }
+            chain.push({ name: names[i], key: keys[i], num, den, ratio: num / den, cents: centsOf(num / den), folded });
+        }
+        return chain;
+    })();
+
+    const MILESTONES = {
+        1: ['One note', 'Start on F. Press <em>Add a fifth</em> to multiply by 3/2.'],
+        2: ['Two notes: F and C', 'C is a fifth above F (×3/2). On the clock it sits 58.5% of the way round from F.'],
+        3: ['Three notes', 'C × 3/2 = G, still inside the octave. The next fifth won\'t fit: watch it sweep past the top of the clock.'],
+        4: ['Folding back', 'G × 3/2 = 9/4, past the octave, so we halve it: D = 9/8. On the clock, going past the top <em>is</em> the folding. The gaps on the line below now come in three sizes, a bit lumpy.'],
+        5: ['The pentatonic scale', 'F G A C D. Only two step sizes: whole steps and wider gaps. This five-note scale turns up in folk music across the world: think of tunes you can play on just the black keys.'],
+        6: ['Six notes', 'Adding E splits a wide gap. Three step sizes again: the next stop is coming.'],
+        7: ['The diatonic scale: do re mi', 'C D E F G A B. Two step sizes again: five whole steps (9:8) and two half steps. This is the major scale, and these seven notes got the letter names A to G: the white keys.'],
+        8: ['Into the sharps', 'B × 3/2 gives a new note between F and G. It got a borrowed name, F<span class="acc">♯</span> ("F sharp"), and it is the first black key.'],
+        9: ['C<span class="acc">♯</span>', 'Another black key. The gaps are uneven while we\'re part way through.'],
+        10: ['G<span class="acc">♯</span>', 'Three black keys so far.'],
+        11: ['D<span class="acc">♯</span>', 'Four black keys. One more fifth closes the set.'],
+        12: ['Twelve: all the piano\'s keys', 'Two step sizes once more, and they\'re nearly equal (114 and 90 cents). The five notes after B are the black keys, and they form a pentatonic scale of their own. One more fifth should bring us home to F…'],
+        13: ['…but it misses!', 'The 13th note, E<span class="acc">♯</span>, should be F again, but it comes out 23.5 cents sharp: the Pythagorean comma. Pure fifths never quite close the circle. Press <em>Hear the comma</em>: the beating is the mismatch.'],
+    };
+
+    const stack = { count: 1, animStart: -10 };
+    const ANIM_SECONDS = 0.7;
+    const notesSoFar = () => CHAIN.slice(0, stack.count);
+
+    // One octave of keys, C4 to B4, with the chain's notes lit.
+    const fifthKeys = buildKeyboard($('#fifth-keys'), 0, 11, {
+        label: semi => NOTE_NAMES[semi],
+        onPress: semi => {
+            const found = notesSoFar().find(n => n.key === semi && n.name !== 'E♯');
+            sound.note(C4 * (found ? found.ratio : 2 ** (semi / 12)), { dur: 0.8 });
+        },
+    });
+
+    function chipHTML(n, i) {
+        const fraction = `${n.num}/${n.den}`;
+        const cls = n.name === 'E♯' ? 'comma' : i === stack.count - 1 ? 'new' : '';
+        return `<li class="${cls}" title="${n.cents.toFixed(1)} cents above C">${n.name} ${fraction}</li>`;
+    }
+
+    function stepSizes() {
+        const positions = notesSoFar().map(n => n.cents).sort((a, b) => a - b);
+        const gaps = positions.map((c, i) => ({ from: c, size: (i + 1 < positions.length ? positions[i + 1] : positions[0] + 1200) - c }));
+        const sizes = [];
+        for (const g of gaps) {
+            const match = sizes.find(s => Math.abs(s.size - g.size) < 0.6);
+            if (match) match.count++; else sizes.push({ size: g.size, count: 1 });
+        }
+        sizes.sort((a, b) => b.size - a.size);
+        gaps.forEach(g => { g.cls = sizes.findIndex(s => Math.abs(s.size - g.size) < 0.6); });
+        return { gaps, sizes };
+    }
+
+    function updateStack() {
+        const n = stack.count;
+        const [title, body] = MILESTONES[n];
+        $('#milestone').innerHTML = `<div class="count">${n} <small>note${n > 1 ? 's' : ''}</small></div><h4>${title}</h4><p>${body}</p>`;
+        $('#fifth-chips').innerHTML = notesSoFar().map(chipHTML).join('');
+        $('#fifth-add').disabled = n >= CHAIN.length;
+        $('#fifth-undo').disabled = n <= 1;
+        $('#fifth-comma').hidden = n < 13;
+
+        const { sizes } = stepSizes();
+        const list = sizes.map(s => `${s.size.toFixed(1)}¢ ×${s.count}`).join(', ');
+        $('#fifth-gaps').innerHTML = n === 1
+            ? 'One note: one gap, the whole octave.'
+            : `<strong>${sizes.length === 2 ? '<span class="good">2 step sizes</span>' : `${sizes.length} step sizes`}</strong>: ${list}`;
+
+        for (const [semi, key] of fifthKeys) {
+            const lit = notesSoFar().some(x => x.key === semi);
+            key.classList.toggle('lit', lit);
+            key.classList.toggle('comma', n >= 13 && semi === 5);
+        }
+        fifthRuler.redraw();
+        fifthCircle.redraw();   // the animation loop skips it while it's off screen
+    }
+
+    $('#fifth-add').addEventListener('click', () => {
+        if (stack.count >= CHAIN.length) return;
+        const previous = CHAIN[stack.count - 1];
+        stack.count++;
+        stack.animStart = nowSeconds();
+        const next = CHAIN[stack.count - 1];
+        // Hear the fifth itself, then the new note where it lands after folding.
+        sound.chord([C4 * previous.ratio, C4 * previous.ratio * 1.5], { dur: 0.7 });
+        sound.note(C4 * next.ratio, { delay: 0.75, dur: 0.6 });
+        updateStack();
+    });
+    $('#fifth-undo').addEventListener('click', () => { stack.count = Math.max(1, stack.count - 1); stack.animStart = -10; updateStack(); });
+    $('#fifth-reset').addEventListener('click', () => { stack.count = 1; stack.animStart = -10; updateStack(); });
+    $('#fifth-scale').addEventListener('click', () => {
+        const scale = notesSoFar().filter(x => x.name !== 'E♯').map(x => x.ratio).sort((a, b) => a - b);
+        const ordered = [...scale, scale[0] * 2];   // ascending from C (or from F with one note), up to the octave
+        playSequence(ordered.map(r => C4 * r), 0.3);
+    });
+    $('#fifth-comma').addEventListener('click', () => {
+        const f = CHAIN[0], eSharp = CHAIN[12];
+        sound.note(C4 * f.ratio, { dur: 0.8 });
+        sound.note(C4 * eSharp.ratio, { delay: 0.9, dur: 0.8 });
+        sound.chord([C4 * f.ratio, C4 * eSharp.ratio], { delay: 1.8, dur: 2.6, level: 0.26 });
+    });
+
+    // The pitch clock: one lap = one octave, C at the top.
+    const fifthCircle = makeCanvas($('#fifth-circle'), (e, t) => {
+        const { ctx, w, h } = e;
+        const cx = w / 2, cy = h / 2, R = Math.min(w, h) / 2 - 30;
+        const angleOf = cents => -Math.PI / 2 + 2 * Math.PI * cents / 1200;
+        const at = (cents, radius = R) => [cx + radius * Math.cos(angleOf(cents)), cy + radius * Math.sin(angleOf(cents))];
+        const progress = clamp((t - stack.animStart) / ANIM_SECONDS, 0, 1);
+        const animating = progress < 1 && stack.count > 1 && !reducedMotion;
+        const shown = animating ? stack.count - 1 : stack.count;
+
+        ctx.strokeStyle = palette.line;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(cx, cy, R, 0, Math.PI * 2);
+        ctx.stroke();
+        // faint ticks at the twelve piano positions
+        for (let k = 0; k < 12; k++) {
+            const [x1, y1] = at(k * 100, R - 5);
+            const [x2, y2] = at(k * 100, R + 5);
+            ctx.strokeStyle = palette.faint;
+            ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+        }
+        ctx.fillStyle = palette.soft;
+        ctx.font = font(9);
+        ctx.textAlign = 'center';
+        ctx.fillText('one lap = one octave', cx, cy + 40);
+
+        // the star: a line for each fifth already taken
+        ctx.strokeStyle = palette.copper;
+        ctx.globalAlpha = 0.45;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        for (let i = 0; i < shown; i++) {
+            const [x, y] = at(CHAIN[i].cents, R);
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+
+        // moving dot: sweeps 702 cents clockwise from the previous note
+        if (animating) {
+            const from = CHAIN[stack.count - 2].cents;
+            const travel = 1200 * Math.log2(1.5) * easeInOut(progress);
+            ctx.strokeStyle = palette.copper;
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(cx, cy, R + 12, angleOf(from), angleOf(from + travel));
+            ctx.stroke();
+            const [x, y] = at(from + travel);
+            ctx.fillStyle = palette.copper;
+            ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.fill();
+        }
+
+        // note dots and names
+        for (let i = 0; i < shown; i++) {
+            const note = CHAIN[i];
+            const [x, y] = at(note.cents);
+            const isNew = i === stack.count - 1;
+            const isComma = note.name === 'E♯';
+            ctx.fillStyle = isComma ? palette.clash : isNew ? palette.copper : palette.ink;
+            ctx.beginPath();
+            ctx.arc(x, y, isNew ? 7 : 5, 0, Math.PI * 2);
+            ctx.fill();
+            // names outside the ring (E♯ inside, so it doesn't sit on F)
+            const [lx, ly] = at(note.cents, isComma ? R - 22 : R + 18);
+            ctx.font = font(12, 'mono', 500);
+            ctx.textAlign = 'center';
+            ctx.fillText(note.name, lx, ly + 4);
+        }
+
+        ctx.fillStyle = palette.ink;
+        ctx.font = font(30, 'serif', 500);
+        ctx.fillText(String(shown), cx, cy + 8);
+        ctx.fillStyle = palette.soft;
+        ctx.font = font(10);
+        ctx.fillText(shown === 1 ? 'note' : 'notes', cx, cy + 24);
+    }, { animated: true });
+
+    // The octave as a straight line, C to C, with gaps coloured by size class.
+    const fifthRuler = makeCanvas($('#fifth-ruler'), e => {
+        const { ctx, w, h } = e;
+        const left = 20, right = w - 20;
+        const xOf = cents => left + (cents / 1200) * (right - left);
+        const lineY = 44;
+        const classColors = [palette.copper, palette.blue, palette.clash];
+        const { gaps } = stepSizes();
+
+        for (const g of gaps) {
+            // a wrap-around gap (from the top note round to C') is drawn in two pieces
+            const pieces = g.from + g.size > 1200.01 ? [[g.from, 1200], [0, g.from + g.size - 1200]] : [[g.from, g.from + g.size]];
+            ctx.fillStyle = classColors[g.cls] || palette.soft;
+            for (const [a, b] of pieces) ctx.fillRect(xOf(a) + 2, lineY + 10, Math.max(1, xOf(b) - xOf(a) - 4), 8);
+            const mid = g.from + g.size / 2;
+            const widthPx = xOf(g.from + g.size) - xOf(g.from);
+            if (widthPx > 34 && g.from + g.size < 1200.01) {
+                ctx.font = font(9);
+                ctx.textAlign = 'center';
+                ctx.fillText(`${g.size.toFixed(0)}¢`, xOf(mid), lineY + 32);
+            }
+        }
+
+        ctx.strokeStyle = palette.ink;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(left, lineY);
+        ctx.lineTo(right, lineY);
+        ctx.stroke();
+        ctx.fillStyle = palette.soft;
+        ctx.font = font(10);
+        ctx.textAlign = 'center';
+        if (!notesSoFar().some(note => note.cents < 1)) ctx.fillText('C', left, lineY - 10);   // until C itself is found
+        ctx.fillText("C'", right, lineY - 14);
+        ctx.fillRect(right - 1, lineY - 8, 2, 16);
+        ctx.fillRect(left - 1, lineY - 8, 2, 16);
+
+        for (const note of notesSoFar()) {
+            const x = xOf(note.cents);
+            const isComma = note.name === 'E♯';
+            ctx.fillStyle = isComma ? palette.clash : palette.ink;
+            ctx.beginPath();
+            ctx.arc(x, lineY, 4.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.font = font(11, 'mono', 500);
+            ctx.fillText(note.name, x + (isComma ? 9 : 0), isComma ? lineY - 22 : lineY - 10);
+        }
+        ctx.fillStyle = palette.soft;
+        ctx.font = font(9);
+        ctx.textAlign = 'right';
+        ctx.fillText('one octave, low to high →', right, h - 4);
+    });
+
+    // =====================================================================
+    // Keyboards (shared by Parts 5 and 7)
+    // =====================================================================
+    /** Builds piano keys for semitones from..to above C4. Returns Map(semi → element). */
+    function buildKeyboard(container, from, to, { label = () => '', onPress } = {}) {
+        const keys = new Map();
+        const isBlack = semi => [1, 3, 6, 8, 10].includes(mod(semi, 12));
+        const whites = [];
+        for (let s = from; s <= to; s++) if (!isBlack(s)) whites.push(s);
+        const whiteWidth = 100 / whites.length;
+        for (let s = from; s <= to; s++) {
+            const key = document.createElement('div');
+            key.className = 'key ' + (isBlack(s) ? 'black' : 'white');
+            key.innerHTML = label(s);
+            key.setAttribute('role', 'button');
+            key.tabIndex = 0;
+            key.addEventListener('keydown', ev => {
+                if (ev.key !== 'Enter' && ev.key !== ' ') return;
+                ev.preventDefault();
+                pressKey(key);
+                onPress?.(s);
+            });
+            key.setAttribute('aria-label', NOTE_NAMES[mod(s, 12)] + (4 + Math.floor(s / 12)));
+            if (isBlack(s)) {
+                const whitesBefore = whites.filter(x => x < s).length;
+                key.style.left = `${whitesBefore * whiteWidth - whiteWidth * 0.3}%`;
+                key.style.width = `${whiteWidth * 0.6}%`;
+            }
+            key.addEventListener('pointerdown', ev => {
+                ev.preventDefault();
+                pressKey(key);
+                onPress?.(s);
+            });
+            container.appendChild(key);
+            keys.set(s, key);
+        }
+        return keys;
+    }
+    function pressKey(key, ms = 260) {
+        key.classList.add('down');
+        setTimeout(() => key.classList.remove('down'), ms);
+    }
+
+    // =====================================================================
+    // Part 6: N equal steps per octave
+    // =====================================================================
+    const PURE_FIFTH = centsOf(3 / 2);    // 701.955
+    const PURE_THIRD = centsOf(5 / 4);    // 386.314
+    const edo = { n: 12 };
+    const EDO_MIN = 2, EDO_MAX = 53;
+
+    function bestStep(n, targetCents) {
+        const k = Math.round(targetCents / (1200 / n));
+        const cents = k * 1200 / n;
+        return { k, cents, error: cents - targetCents };
+    }
+
+    const edoPad = { left: 34, right: 10, top: 14, bottom: 26 };
+    const EDO_YMAX = 60;
+    const edoColumn = (e, n) => {
+        const plotW = e.w - edoPad.left - edoPad.right;
+        const colW = plotW / (EDO_MAX - EDO_MIN + 1);
+        return { x: edoPad.left + (n - EDO_MIN) * colW, colW };
+    };
+
+    const edoChart = makeCanvas($('#edo-chart'), e => {
+        const { ctx, w, h } = e;
+        const plotH = h - edoPad.top - edoPad.bottom;
+        const yOf = c => edoPad.top + plotH * (1 - Math.min(c, EDO_YMAX) / EDO_YMAX);
+
+        // highlight the chosen N
+        const sel = edoColumn(e, edo.n);
+        ctx.fillStyle = palette.faint;
+        ctx.fillRect(sel.x, edoPad.top, sel.colW, plotH);
+
+        // gridlines
+        ctx.font = font(9);
+        ctx.textAlign = 'right';
+        for (const c of [0, 20, 40, 60]) {
+            ctx.strokeStyle = palette.faint;
+            ctx.beginPath();
+            ctx.moveTo(edoPad.left, yOf(c));
+            ctx.lineTo(w - edoPad.right, yOf(c));
+            ctx.stroke();
+            ctx.fillStyle = palette.soft;
+            ctx.fillText(`${c}¢`, edoPad.left - 4, yOf(c) + 3);
+        }
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = palette.line;
+        ctx.beginPath();
+        ctx.moveTo(edoPad.left, yOf(5));
+        ctx.lineTo(w - edoPad.right, yOf(5));
+        ctx.stroke();
+        ctx.restore();
+
+        for (let n = EDO_MIN; n <= EDO_MAX; n++) {
+            const { x, colW } = edoColumn(e, n);
+            const barW = Math.max(1.5, colW * 0.36);
+            const fifth = Math.abs(bestStep(n, PURE_FIFTH).error);
+            const third = Math.abs(bestStep(n, PURE_THIRD).error);
+            ctx.fillStyle = palette.copper;
+            ctx.fillRect(x + colW * 0.12, yOf(fifth), barW, yOf(0) - yOf(fifth));
+            ctx.fillStyle = palette.blue;
+            ctx.fillRect(x + colW * 0.52, yOf(third), barW, yOf(0) - yOf(third));
+            // values over the top of the chart get a little arrow
+            ctx.fillStyle = palette.soft;
+            if (fifth > EDO_YMAX || third > EDO_YMAX) {
+                ctx.textAlign = 'center';
+                ctx.fillText('↑', x + colW / 2, edoPad.top - 3);
+            }
+        }
+
+        // x labels: a few landmark values plus the selected one
+        ctx.textAlign = 'center';
+        const marks = new Set([5, 7, 12, 19, 31, 41, 53, edo.n]);
+        for (const n of marks) {
+            const { x, colW } = edoColumn(e, n);
+            ctx.fillStyle = n === edo.n ? palette.ink : palette.soft;
+            ctx.font = font(n === edo.n ? 11 : 9, 'mono', n === edo.n ? 500 : 400);
+            ctx.fillText(String(n), x + colW / 2, h - 10);
+        }
+        ctx.fillStyle = palette.soft;
+        ctx.font = font(9);
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText('N, steps per octave →', w - edoPad.right, h);
+        ctx.textBaseline = 'alphabetic';
+    });
+
+    const edoRuler = makeCanvas($('#edo-ruler'), e => {
+        const { ctx, w, h } = e;
+        const left = 20, right = w - 20;
+        const xOf = c => left + (c / 1200) * (right - left);
+        const lineY = 36;
+        const fifth = bestStep(edo.n, PURE_FIFTH);
+        const third = bestStep(edo.n, PURE_THIRD);
+
+        ctx.strokeStyle = palette.ink;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(left, lineY);
+        ctx.lineTo(right, lineY);
+        ctx.stroke();
+        for (let k = 0; k <= edo.n; k++) {
+            const x = xOf(k * 1200 / edo.n);
+            const special = k === fifth.k || k === third.k;
+            ctx.strokeStyle = special ? (k === fifth.k ? palette.copper : palette.blue) : palette.ink;
+            ctx.lineWidth = special ? 2.5 : 1;
+            ctx.beginPath();
+            ctx.moveTo(x, lineY - (special ? 10 : 6));
+            ctx.lineTo(x, lineY + (special ? 10 : 6));
+            ctx.stroke();
+        }
+        // targets: where the pure intervals are
+        const marker = (cents, color, text) => {
+            const x = xOf(cents);
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.moveTo(x, lineY + 14);
+            ctx.lineTo(x - 5, lineY + 23);
+            ctx.lineTo(x + 5, lineY + 23);
+            ctx.closePath();
+            ctx.fill();
+            ctx.font = font(9);
+            ctx.textAlign = 'center';
+            ctx.fillText(text, x, lineY + 35);
+        };
+        marker(PURE_THIRD, palette.blue, 'pure 5:4');
+        marker(PURE_FIFTH, palette.copper, 'pure 3:2');
+        ctx.fillStyle = palette.soft;
+        ctx.font = font(9);
+        ctx.textAlign = 'left';
+        ctx.fillText(`C, then ${edo.n} equal steps of ${(1200 / edo.n).toFixed(1)}¢ up to C'`, left, 14);
+    });
+
+    function setEdo(n) {
+        edo.n = clamp(Math.round(n), EDO_MIN, EDO_MAX);
+        $('#edo-slider').value = edo.n;
+        const fifth = bestStep(edo.n, PURE_FIFTH);
+        const third = bestStep(edo.n, PURE_THIRD);
+        const describe = (step, word) => {
+            const err = Math.abs(step.error);
+            const cls = err < 5 ? 'good' : err < 16 ? 'meh' : 'bad';
+            const dir = step.error > 0 ? 'sharp' : 'flat';
+            return `${word}: ${step.k} steps = ${step.cents.toFixed(1)}¢, <span class="${cls}">${err.toFixed(1)}¢ ${dir}</span>`;
+        };
+        $('#edo-readout').innerHTML = `<strong>N = ${edo.n}</strong> · step ${(1200 / edo.n).toFixed(1)}¢ · ${describe(fifth, 'fifth')} · ${describe(third, 'major third')}`;
+        edoChart.redraw();
+        edoRuler.redraw();
+    }
+
+    $('#edo-slider').addEventListener('input', ev => setEdo(+ev.target.value));
+    $('#edo-chart').addEventListener('pointerdown', ev => {
+        const plotW = edoChart.w - edoPad.left - edoPad.right;
+        const n = EDO_MIN + Math.floor((ev.offsetX - edoPad.left) / plotW * (EDO_MAX - EDO_MIN + 1));
+        setEdo(n);
+    });
+    const edoFreq = steps => C4 * 2 ** (steps / edo.n);
+    $('#edo-scale').addEventListener('click', () => {
+        const step = clamp(2.4 / edo.n, 0.07, 0.32);
+        playSequence(Array.from({ length: edo.n + 1 }, (_, k) => edoFreq(k)), step, { dur: step });
+    });
+    $('#edo-fifth').addEventListener('click', () => {
+        sound.chord([C4, C4 * 1.5], { dur: 1.3 });
+        sound.chord([C4, edoFreq(bestStep(edo.n, PURE_FIFTH).k)], { delay: 1.5, dur: 1.3 });
+    });
+    $('#edo-third').addEventListener('click', () => {
+        sound.chord([C4, C4 * 1.25], { dur: 1.3 });
+        sound.chord([C4, edoFreq(bestStep(edo.n, PURE_THIRD).k)], { delay: 1.5, dur: 1.3 });
+    });
+    $('#edo-chord').addEventListener('click', () => {
+        const third = bestStep(edo.n, PURE_THIRD).k, fifth = bestStep(edo.n, PURE_FIFTH).k;
+        sound.chord([edoFreq(0), edoFreq(third), edoFreq(fifth)], { dur: 2 });
+    });
+
+    // =====================================================================
+    // Part 7: three tunings on one keyboard
+    // =====================================================================
+    // Ratio of each pitch class (C, C♯ … B) to C, per tuning.
+    const TUNINGS = {
+        equal: Array.from({ length: 12 }, (_, k) => 2 ** (k / 12)),
+        // 5-limit just intonation centred on C
+        just: [1, 16 / 15, 9 / 8, 6 / 5, 5 / 4, 4 / 3, 45 / 32, 3 / 2, 8 / 5, 5 / 3, 9 / 5, 15 / 8],
+        // pure fifths from E♭ up to G♯; the leftover (wolf) fifth is G♯ → E♭
+        pythagorean: [1, 2187 / 2048, 9 / 8, 32 / 27, 81 / 64, 4 / 3, 729 / 512, 3 / 2, 6561 / 4096, 27 / 16, 16 / 9, 243 / 128],
+    };
+    const TUNING_NAMES = { equal: 'equal temperament', just: 'just intonation (in C)', pythagorean: 'Pythagorean tuning' };
+    let tuning = 'equal';
+
+    /** Frequency of a key, in semitones above C4, under the current tuning. */
+    const keyFreq = (semi, which = tuning) => C4 * 2 ** Math.floor(semi / 12) * TUNINGS[which][mod(semi, 12)];
+    const keyName = semi => NOTE_NAMES[mod(semi, 12)] + (4 + Math.floor(semi / 12));
+
+    // Computer keys, tracker style: bottom row from C3, top row from C4.
+    const KEY_MAP = {};
+    'zsxdcvgbhnjm,'.split('').forEach((ch, i) => { KEY_MAP[ch] = i - 12; });
+    'q2w3er5t6y7ui9o0p'.split('').forEach((ch, i) => { KEY_MAP[ch] = i; });
+    const LABEL_FOR = {};
+    for (const [ch, semi] of Object.entries(KEY_MAP)) if (!(semi in LABEL_FOR) || ch === 'q') LABEL_FOR[semi] = ch.toUpperCase();
+
+    const bigKeys = buildKeyboard($('#big-keys'), -12, 16, {
+        label: semi => `${mod(semi, 12) === 0 ? `<span>${keyName(semi)}</span>` : ''}<kbd>${LABEL_FOR[semi] ?? ''}</kbd>`,
+        onPress: semi => playKey(semi),
+    });
+
+    function playKey(semi) {
+        const f = keyFreq(semi);
+        sound.note(f, { dur: 1.1 });
+        const offEqual = centsOf(f / keyFreq(semi, 'equal'));
+        $('#key-readout').innerHTML = `<strong>${keyName(semi)}</strong> · ${f.toFixed(2)} Hz in ${TUNING_NAMES[tuning]}` +
+            (tuning === 'equal' ? '' : ` · ${signed(offEqual)} cents from equal temperament`);
+    }
+
+    document.addEventListener('keydown', ev => {
+        if (ev.repeat || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+        if (ev.target.closest('input, textarea, select')) return;
+        const semi = KEY_MAP[ev.key.toLowerCase()];
+        if (semi === undefined) return;
+        const key = bigKeys.get(semi);
+        // only when the keyboard section is roughly on screen, so typing elsewhere stays quiet
+        const rect = $('#big-keys').getBoundingClientRect();
+        if (rect.bottom < 0 || rect.top > window.innerHeight) return;
+        pressKey(key);
+        playKey(semi);
+    });
+
+    const CHORDS = [
+        { name: 'C major', notes: [0, 4, 7] },
+        { name: 'F major', notes: [5, 9, 12] },
+        { name: 'G major', notes: [7, 11, 14] },
+        { name: 'D minor', notes: [2, 5, 9] },
+        { name: 'D major', notes: [2, 6, 9] },
+        { name: 'E major', notes: [4, 8, 11] },
+        { name: 'A♭ major', notes: [8, 12, 15] },
+    ];
+    const PURE_BY_SEMITONES = { 3: [6, 5, 'minor third'], 4: [5, 4, 'major third'], 7: [3, 2, 'fifth'] };
+    let lastChord = null;
+
+    function playChord(chord, { delay = 0 } = {}) {
+        const freqs = chord.notes.map(s => keyFreq(s));
+        sound.chord(freqs, { dur: 1.8, delay });
+        later(delay * 1000, () => {
+            chord.notes.forEach(s => bigKeys.get(s) && pressKey(bigKeys.get(s), 900));
+            lastChord = chord;
+            reportChord(chord);
+        });
+    }
+
+    /** For each interval in the chord, how far it is from the pure ratio, plus a roughness meter. */
+    function reportChord(chord) {
+        const freqs = chord.notes.map(s => keyFreq(s));
+        const pairs = [[0, 1], [1, 2], [0, 2]];
+        const rows = pairs.map(([a, b]) => {
+            const semis = chord.notes[b] - chord.notes[a];
+            const [p, q, word] = PURE_BY_SEMITONES[semis];
+            const actual = centsOf(freqs[b] / freqs[a]);
+            const off = actual - centsOf(p / q);
+            const err = Math.abs(off);
+            const verdict = err < 3 ? '<span class="good">pure</span>'
+                : err < 16 ? `<span class="meh">${signed(off)}¢, slightly off</span>`
+                    : `<span class="bad">${signed(off)}¢, sour!</span>`;
+            return `<div>${NOTE_NAMES[mod(chord.notes[a], 12)]}→${NOTE_NAMES[mod(chord.notes[b], 12)]} ${word}<br><strong>${actual.toFixed(1)}¢</strong> (pure ${p}:${q} is ${centsOf(p / q).toFixed(1)}¢) · ${verdict}</div>`;
+        });
+        // Roughness relative to the same chord built from pure ratios.
+        const root = freqs[0];
+        const pureFreqs = [root, root * (chord.notes[1] - chord.notes[0] === 4 ? 5 / 4 : 6 / 5), root * 1.5];
+        const extra = chordRoughness(freqs, TIMBRES.rich) / chordRoughness(pureFreqs, TIMBRES.rich) - 1;
+        const pct = Math.max(0, extra * 100);
+        const color = pct < 8 ? 'var(--good)' : pct < 30 ? 'var(--copper)' : 'var(--clash)';
+        rows.push(`<div><strong>${chord.name}</strong> in ${TUNING_NAMES[tuning]}<br>roughness: ${pct < 1 ? 'as smooth as pure' : `${pct.toFixed(0)}% more than pure`}<div class="meter"><i style="width:${clamp(pct, 2, 100)}%; background:${color}"></i></div></div>`);
+        $('#chord-report').innerHTML = rows.join('');
+    }
+
+    (() => {
+        const holder = $('#chord-buttons');
+        for (const chord of CHORDS) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'btn small';
+            button.textContent = chord.name;
+            button.addEventListener('click', () => playChord(chord));
+            holder.appendChild(button);
+        }
+        const tour = document.createElement('button');
+        tour.type = 'button';
+        tour.className = 'btn small primary';
+        tour.textContent = 'Play them all';
+        tour.addEventListener('click', () => CHORDS.forEach((chord, i) => playChord(chord, { delay: i * 1.5 })));
+        holder.appendChild(tour);
+    })();
+
+    $$('input[name="tuning"]').forEach(radio => radio.addEventListener('change', () => {
+        tuning = radio.value;
+        if (lastChord) playChord(lastChord);
+    }));
+
+    // =====================================================================
+    // Recap finale
+    // =====================================================================
+    $('#finale').addEventListener('click', () => {
+        let at = 0;
+        const step = (freqs, dur, gap = 0.1) => { sound.chord(freqs, { delay: at, dur }); at += dur + gap; };
+        step([C4], 0.4); step([C4 * 2], 0.4); step([C4, C4 * 2], 1);                 // octave
+        step([C4], 0.4); step([C4 * 1.5], 0.4); step([C4, C4 * 1.5], 1);             // fifth
+        [1, 9 / 8, 81 / 64, 3 / 2, 27 / 16, 2].forEach(r => step([C4 * r], 0.24, 0.02));   // pentatonic
+        at += 0.3;
+        TUNINGS.equal.filter((_, k) => [0, 2, 4, 5, 7, 9, 11].includes(k)).concat(2)
+            .forEach(r => step([C4 * r], 0.22, 0.02));                                   // major scale
+        at += 0.2;
+        step([C4, C4 * 2 ** (4 / 12), C4 * 2 ** (7 / 12), C4 * 2], 2.4);            // chord
+    });
+
+    // =====================================================================
+    // Start
+    // =====================================================================
+    setPitch(220);
+    setOctaveRatio(2);
+    setIntervalRatio(1.5);
+    showHarmonic(1);
+    $('#h-readout').textContent = 'Tap a harmonic to hear it.';
+    updateStack();
+    setEdo(12);
+    startAnimationLoop();
+    </script>
+</body>
+</html>
